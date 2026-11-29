@@ -86,5 +86,27 @@ int main() {
     auto roach = std::find_if(dehaka.p1_units.begin(), dehaka.p1_units.end(),
         [](const sc2::UnitStat& unit) { return unit.name == "Primal Roach"; });
     assert(roach != dehaka.p1_units.end() && roach->created == 2 && roach->lost == 0);
+
+    TrackerEvents mutation;
+    mutation.event(20, 8, 0);
+    mutation.unit(1, 1, "MutatorAmonNova", 3);
+    mutation.unit(1, 2, "MutatorVoidRift", 3);
+    for (int tag : {1, 2}) {
+        mutation.event(1, 2, 3); mutation.number(0, tag); mutation.number(1, 0); mutation.number(2, tag);
+    }
+    mutation.unit(1, 3, "MutatorMineralCrystal", 0);
+    mutation.event(1, 5, 2); mutation.number(0, 1); mutation.str(1, "MutatorIsPlayer1");
+    mutation.event(1, 5, 2); mutation.number(0, 2); mutation.str(1, "MutatorIsPlayer2");
+    mutation.event(1, 5, 2); mutation.number(0, 2); mutation.str(1, "MutatorShortSighted");
+    auto detected = sc2::S2Decoder::DecodeTrackerEvents(mutation.data, p1, p2, "Miner Evacuation", {}, 24, true);
+    assert(detected.complete);
+    assert(detected.inferred_mutators == std::vector<std::string>(
+        {"Heroes from the Storm", "Polarity", "Shortsighted", "Slim Pickings", "Void Rifts"}));
+    assert(detected.p1_contributions.size() == 1 && detected.p1_contributions[0].icon == "hfts" &&
+           detected.p1_contributions[0].count == 1);
+    assert(detected.p2_contributions.size() == 1 && detected.p2_contributions[0].icon == "voidrifts" &&
+           detected.p2_contributions[0].count == 1);
+    auto ordinary = sc2::S2Decoder::DecodeTrackerEvents(mutation.data, p1, p2, "Miner Evacuation", {}, 24);
+    assert(ordinary.complete && ordinary.inferred_mutators.empty());
     std::cout << "Tracker owner, upgrade, completion and cutoff tests passed.\n";
 }

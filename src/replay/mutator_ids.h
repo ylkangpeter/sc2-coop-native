@@ -1,6 +1,10 @@
 #pragma once
+#include <algorithm>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 namespace sc2 {
 inline std::string MutatorFromUpgrade(const std::string& upgrade) {
     static const std::unordered_map<std::string, std::string> ids = {
@@ -99,4 +103,62 @@ inline std::string MutatorFromUpgrade(const std::string& upgrade) {
     auto i = ids.find(upgrade.substr(12));
     return i == ids.end() ? std::string{} : i->second;
 }
+
+// Exact tracker signatures cross-checked against labeled mutations and normal Brutal replays.
+inline const std::unordered_map<std::string_view, std::string_view> kBrutalPlusUnitMarkers = {
+    {"MutatorStormCloud", "Blizzard"},
+    {"MutatorBoomBot", "Boom Bots"},
+    {"MutatorAmonArtanis", "Heroes from the Storm"}, {"MutatorAmonDehaka", "Heroes from the Storm"},
+    {"MutatorAmonKerrigan", "Heroes from the Storm"}, {"MutatorAmonNova", "Heroes from the Storm"},
+    {"MutatorAmonRaynor", "Heroes from the Storm"}, {"MutatorAmonZagara", "Heroes from the Storm"},
+    {"MutatorKillBot", "Kill Bots"}, {"MutatorDeathBot", "Kill Bots"}, {"MutatorMurderBot", "Kill Bots"},
+    {"MutatorLaserDrill", "Laser Drill"}, {"DamagedMutatorLaserDrill", "Laser Drill"},
+    {"MutatorCloakedMine", "Mag-nificent"},
+    {"MutatorSpiderMine", "Minesweeper"}, {"MutatorSpiderMineBurrowed", "Minesweeper"},
+    {"MutatorMissileStandard", "Missile Command"}, {"MutatorMissileSplitter", "Missile Command"},
+    {"MutatorMissileNuke", "Missile Command"},
+    {"MutatorPropagator", "Propagators"},
+    {"MutatorPurifierBeam", "Purifier Beam"},
+    {"MutatorMineralCrystal", "Slim Pickings"},
+    {"MutatorTornado", "Twister"},
+    {"MutatorVoidReanimator", "Void Reanimators"},
+    {"MutatorVoidRift", "Void Rifts"},
+};
+
+inline const std::unordered_map<std::string_view, std::string_view> kBrutalPlusUpgradeMarkers = {
+    {"MutatorJustDie", "Just Die!"},
+    {"MutatorLongRange", "Long Range"},
+    {"MutatorShortSighted", "Shortsighted"},
+};
+
+class BrutalPlusMutatorDetector {
+public:
+    void Unit(std::string_view type) {
+        if (const auto it = kBrutalPlusUnitMarkers.find(type); it != kBrutalPlusUnitMarkers.end()) Add(it->second);
+    }
+
+    void Upgrade(std::string_view type) {
+        if (const auto it = kBrutalPlusUpgradeMarkers.find(type); it != kBrutalPlusUpgradeMarkers.end()) {
+            Add(it->second);
+        } else if (type == "MutatorIsPlayer1" || type == "MutatorIsPlayer2") {
+            if (type == "MutatorIsPlayer1") saw_player_one_ = true;
+            else saw_player_two_ = true;
+            if (saw_player_one_ && saw_player_two_) Add("Polarity");
+        }
+    }
+
+    std::vector<std::string> Finish() {
+        std::sort(mutators_.begin(), mutators_.end());
+        return std::move(mutators_);
+    }
+
+private:
+    void Add(std::string_view name) {
+        if (std::find(mutators_.begin(), mutators_.end(), name) == mutators_.end()) mutators_.emplace_back(name);
+    }
+
+    bool saw_player_one_ = false;
+    bool saw_player_two_ = false;
+    std::vector<std::string> mutators_;
+};
 }

@@ -111,11 +111,30 @@ void DrawSummaryBanner(HDC hdc, uint32_t* pixels, int width, int height,
                        const ReplayRecord& r, int rx, int rw, bool is_best_time, bool show_session, int session_wins, int session_games,
                        const std::string& random_commander, const std::string& random_prestige) {
     // Mutators occupy their own row so that long player names stay legible.
-    int icon_size = std::max(16, (int)(height * 0.030f));
-    int icon_count = std::min((int)r.mutators.size(), std::max(1, rw / (icon_size + 2)));
-    int icon_x = rx + (rw - icon_count * (icon_size + 2)) / 2;
+    const int icon_size = std::max(16, (int)(height * 0.030f));
+    const int icon_pitch = icon_size + 2;
+    const bool show_mutator_label = r.IsBrutalPlusMatch() && !r.mutators.empty();
+    const int label_gap = show_mutator_label ? 8 : 0;
+    std::wstring label;
+    int label_width = 0;
+    if (show_mutator_label) {
+        label = ToWide(TR("Identified mutators"));
+        SelectObject(hdc, fonts.hFontMap);
+        SIZE label_size{};
+        GetTextExtentPoint32W(hdc, label.c_str(), static_cast<int>(label.size()), &label_size);
+        label_width = std::clamp(static_cast<int>(label_size.cx), 0, std::max(0, rw - label_gap - icon_pitch));
+    }
+    const int icon_count = std::min(static_cast<int>(r.mutators.size()),
+                                    std::max(1, (rw - label_width - label_gap) / icon_pitch));
+    const int group_x = rx + (rw - icon_count * icon_pitch - label_width - label_gap) / 2;
+    if (label_width > 0) {
+        SetTextColor(hdc, RGB(255, 214, 135));
+        RECT label_rect = {group_x, 2, group_x + label_width, 2 + icon_size};
+        DrawTextW(hdc, label.c_str(), -1, &label_rect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    }
+    const int icon_x = group_x + label_width + label_gap;
     for (int i = 0; i < icon_count; ++i)
-        DrawIconPixels(pixels, width, height, r.mutators[i], icon_x + i * (icon_size + 2), 2, icon_size);
+        DrawIconPixels(pixels, width, height, r.mutators[i], icon_x + i * icon_pitch, 2, icon_size);
 
     // --- Row 1: Player Names, Victory Banner & Match Timestamp ---
     bool is_win = (r.result == "Victory");

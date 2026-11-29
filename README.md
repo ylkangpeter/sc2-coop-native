@@ -41,7 +41,8 @@ However, running a full web runtime inside an overlay poses noticeable drawbacks
 - Borderless, transparent, non-intrusive click-through HUD that seamlessly overlays StarCraft II.
 - Full match statistics:
   - Game duration, difficulty, map, victory/defeat status.
-  - Player slots stay in replay order. The HUD includes mutation icons, player contributions, allocated masteries and a per-unit kill breakdown.
+  - The local player appears on the left. The HUD includes mutation icons, player contributions, allocated masteries and a per-unit kill breakdown.
+  - Brutal+1 through Brutal+6 show mutators supported by the replay's retry list or tracker events, labeled "Identified mutators". This list may be incomplete.
   - Bonus counts use map objective events. Missing tracker samples are shown as unavailable.
   - Army value, supply, kills and resource collection charts can be toggled in Settings, along with total kills, the session record and a randomized commander/prestige suggestion.
 
@@ -88,7 +89,7 @@ However, running a full web runtime inside an overlay poses noticeable drawbacks
 
 ## 📥 Download & Usage
 
-1. Go to the [**Releases**](https://github.com/ylkangpeter/sc2-coop-native/releases) page and download `sc2-coop-native-v1.0.27-windows-x64.zip`.
+1. Go to the [**Releases**](https://github.com/ylkangpeter/sc2-coop-native/releases) page and download `sc2-coop-native-v1.0.28-windows-x64.zip`.
 2. Extract the archive anywhere on your PC (e.g. `D:\Tools\SC2_Coop_Native\`).
 3. Run `sc2_coop.exe`.
 4. Launch **StarCraft II** in **Windowed (Fullscreen)** or **Windowed** mode.

@@ -103,7 +103,8 @@ bool Database::Open(const std::string& db_path) {
             chat_json TEXT,
             details_json TEXT,
             details_blob BLOB,
-            details_format INTEGER DEFAULT 1
+            details_format INTEGER DEFAULT 1,
+            brutal_plus_mutators_version INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS player_notes (
@@ -190,7 +191,8 @@ bool Database::Open(const std::string& db_path) {
 
     if (!ensure_column("details_json", "details_json TEXT") ||
         !ensure_column("details_blob", "details_blob BLOB") ||
-        !ensure_column("details_format", "details_format INTEGER DEFAULT 1")) {
+        !ensure_column("details_format", "details_format INTEGER DEFAULT 1") ||
+        !ensure_column("brutal_plus_mutators_version", "brutal_plus_mutators_version INTEGER NOT NULL DEFAULT 0")) {
         Close();
         return false;
     }

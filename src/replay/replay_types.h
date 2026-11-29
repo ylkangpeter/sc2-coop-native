@@ -81,6 +81,7 @@ struct ChatRecord {
 
 struct ReplayRecord {
     static constexpr int kSummaryCacheVersion = 3;
+    static constexpr int kBrutalPlusMutatorsVersion = 1;
     static constexpr size_t kMaxStoredSeriesPoints = 256;
 
     std::string file_path;
@@ -97,6 +98,7 @@ struct ReplayRecord {
     std::string region = "CN";   // "NA", "EU", "KR", "CN"
     bool is_weekly = false;      // True if weekly mutation
     std::vector<std::string> mutators;
+    int brutal_plus_mutators_version = 0;
     PlayerInfo p1;
     PlayerInfo p2;
     std::vector<ChatRecord> chat;
@@ -104,6 +106,9 @@ struct ReplayRecord {
     // Detailed Post-Game Summary Fields
     bool has_summary_data = false; // Detail cache produced by the event-based summary parser.
     bool is_custom_mutation = false;
+    bool IsBrutalPlusMatch() const {
+        return brutal_plus >= 1 && brutal_plus <= 6 && !is_weekly && !is_custom_mutation;
+    }
     std::string ally_difficulty; // Present when the two lobby difficulties differ.
     bool has_level_data = false;
     std::string enemy_comp;

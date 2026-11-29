@@ -67,6 +67,14 @@ void ReplayScanner::StartRepair() {
 
     m_worker_thread = std::thread([this]() {
         RunRepairInternal();
+        auto& db = Database::Instance();
+        for (const auto& [path, row_id] : db.GetReplaysWithoutBrutalPlusMutators()) {
+            if (m_stop_flag.load()) break;
+            auto parsed = ReplayParser::ParseFile(Win32Utils::Utf8ToWide(path));
+            if (parsed && parsed->brutal_plus_mutators_version > 0) {
+                db.UpdateBrutalPlusMutators(*parsed, row_id);
+            }
+        }
         m_is_scanning = false;
         AppState::Instance().is_scanning = false;
     });

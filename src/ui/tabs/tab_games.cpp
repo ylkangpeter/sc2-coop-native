@@ -148,10 +148,12 @@ void TabGames::Render(AppState& state) {
             ImGui::TableSetColumnIndex(0);
             ImGui::TextUnformatted(TR(r.map_name.c_str()));
 
-            // Col 1: Mode (Weekly, Custom Mut, Regular)
+            // Col 1: Mode
             ImGui::TableSetColumnIndex(1);
             if (r.is_weekly) {
                 ImGui::TextColored(ImVec4(0.85f, 0.45f, 1.0f, 1.0f), "%s", TR("Weekly"));
+            } else if (r.IsBrutalPlusMatch()) {
+                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", TR("Brutal+"));
             } else if (!r.mutators.empty()) {
                 ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.2f, 1.0f), "%s", TR("Custom Mut"));
             } else {
@@ -168,8 +170,10 @@ void TabGames::Render(AppState& state) {
             if (r.mutators.empty()) {
                 ImGui::TextDisabled("-");
             } else {
+                const bool show_mutator_label = r.IsBrutalPlusMatch();
+                if (show_mutator_label) ImGui::TextDisabled("%s", TR("Identified mutators"));
                 for (size_t m = 0; m < r.mutators.size(); ++m) {
-                    if (m > 0) ImGui::SameLine(0.0f, 2.0f);
+                    if (show_mutator_label || m > 0) ImGui::SameLine(0.0f, 3.0f);
                     RenderMutatorBadge(r.mutators[m].c_str(), false, true);
                 }
             }

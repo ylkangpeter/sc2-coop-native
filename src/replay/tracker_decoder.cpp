@@ -15,7 +15,8 @@ namespace sc2 {
 
 TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracker_bytes,
                                               const PlayerInfo& p1, const PlayerInfo& p2,
-                                              const std::string& map_name, const std::vector<DroneOrder>& drones, int end_loop) {
+                                              const std::string& map_name, const std::vector<DroneOrder>& drones,
+                                              int end_loop, bool detect_brutal_plus_mutators) {
     TrackerSummary summary;
     if (tracker_bytes.empty()) return summary;
 
@@ -23,6 +24,7 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
     int current_gameloop = 0;
     TrackerArmyValue army1(p1), army2(p2);
     ObjectiveContributionTracker contribution(map_name);
+    BrutalPlusMutatorDetector mutator_detector;
     size_t drone_index = 0;
     std::unordered_set<int64_t> drone_targets;
     int amon_kills = 0;
@@ -92,7 +94,10 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
             continue;
         }
         int64_t field_count = buf.ReadVInt();
-        if (end_loop >= 0 && current_gameloop > end_loop) {
+        const bool after_end = end_loop >= 0 && current_gameloop > end_loop;
+        const bool read_mutator_signature = detect_brutal_plus_mutators &&
+            (event_id == 1 || event_id == 4 || event_id == 5 || event_id == 6);
+        if (after_end && !read_mutator_signature) {
             for (int64_t f = 0; f < field_count && !buf.Done(); ++f) {
                 buf.ReadVInt();
                 SkipValue(buf, buf.ReadBits(8));
@@ -192,6 +197,9 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
                     SkipValue(buf, val_type);
                 }
             }
+
+            if (read_mutator_signature) mutator_detector.Unit(unit_type);
+            if (after_end) continue;
 
             int64_t unit_id = (tag_idx << 18) | tag_recycle;
             if (unit_type == "HybridDominatorCoopBoss") {
@@ -481,6 +489,8 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
                 else SkipValue(buf,type);
             }
             if (event_id==5) {
+                if (read_mutator_signature) mutator_detector.Upgrade(upgrade);
+                if (after_end) continue;
                 if (owner == 0) {
                     auto mutator = MutatorFromUpgrade(upgrade);
                     if (!mutator.empty() && std::find(summary.tracker_mutators.begin(), summary.tracker_mutators.end(), mutator) == summary.tracker_mutators.end())
@@ -511,6 +521,9 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
     }
 
     summary.complete = buf.Done();
+    if (summary.complete && detect_brutal_plus_mutators) {
+        summary.inferred_mutators = mutator_detector.Finish();
+    }
     if (!summary.complete) summary.objectives = {};
     if (current_wave_units.size() >= 6) {
         identified_waves.push_back(current_wave_units);

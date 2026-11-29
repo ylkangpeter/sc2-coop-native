@@ -52,14 +52,14 @@ bool Database::WriteReplays(const std::vector<ReplayRecord>& recs, const ReplayF
             enemy_race, region, is_weekly, mutators_json,
             p1_name, p1_handle, p1_commander, p1_prestige, p1_apm, p1_kills,
             p2_name, p2_handle, p2_commander, p2_prestige, p2_apm, p2_kills,
-            chat_json, details_json, details_blob, details_format
+            chat_json, details_json, details_blob, details_format, brutal_plus_mutators_version
         ) VALUES (
             ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?,
             ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?
+            ?, ?, ?, ?, ?
         );
     )";
 
@@ -124,6 +124,7 @@ bool Database::WriteReplays(const std::vector<ReplayRecord>& recs, const ReplayF
                 stmt.BindBlob(29, details_blob);
             }
             stmt.BindInt(30, details_blob.empty() ? 0 : 1);
+            stmt.BindInt(31, rec.brutal_plus_mutators_version);
 
             int step_res = stmt.Step();
             if (step_res != SQLITE_DONE) {
@@ -520,7 +521,7 @@ std::vector<ReplayRecord> Database::QueryReplays(const std::string& search_query
     }
 
     // 2. Fetch page results
-    std::string fetch_sql = "SELECT file_path, file_mtime, game_date, map_name, raw_map_name, duration_seconds, form_length, result, difficulty, brutal_plus, enemy_race, region, is_weekly, mutators_json, p1_name, p1_handle, p1_commander, p1_prestige, p1_apm, p1_kills, p2_name, p2_handle, p2_commander, p2_prestige, p2_apm, p2_kills, chat_json FROM replays" + where_clause + " ORDER BY file_mtime DESC, game_date DESC LIMIT ? OFFSET ?;";
+    std::string fetch_sql = "SELECT file_path, file_mtime, game_date, map_name, raw_map_name, duration_seconds, form_length, result, difficulty, brutal_plus, enemy_race, region, is_weekly, mutators_json, p1_name, p1_handle, p1_commander, p1_prestige, p1_apm, p1_kills, p2_name, p2_handle, p2_commander, p2_prestige, p2_apm, p2_kills, chat_json, brutal_plus_mutators_version FROM replays" + where_clause + " ORDER BY file_mtime DESC, game_date DESC LIMIT ? OFFSET ?;";
     SqliteStmt stmt(m_db, fetch_sql);
     if (!stmt.IsValid()) {
         return results;
@@ -571,6 +572,7 @@ std::vector<ReplayRecord> Database::QueryReplays(const std::string& search_query
 
         std::string chat = stmt.ColumnText(26);
         if (!chat.empty()) r.ChatFromJson(chat);
+        r.brutal_plus_mutators_version = stmt.ColumnInt(27);
 
         results.push_back(std::move(r));
     }
@@ -582,12 +584,14 @@ bool Database::LoadReplayDetails(ReplayRecord& replay, int64_t* row_id) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (!m_db || replay.file_path.empty()) return false;
 
-    SqliteStmt stmt(m_db, "SELECT details_blob, details_format, details_json, rowid, p1_kills, p2_kills, is_weekly, mutators_json FROM replays WHERE file_path = ? LIMIT 1;");
+    SqliteStmt stmt(m_db, "SELECT details_blob, details_format, details_json, rowid, p1_kills, p2_kills, is_weekly, mutators_json, "
+                          "brutal_plus_mutators_version FROM replays WHERE file_path = ? LIMIT 1;");
     if (!stmt.IsValid()) return false;
     stmt.BindText(1, replay.file_path);
     bool loaded = false;
     if (stmt.Step() == SQLITE_ROW) {
         if (row_id) *row_id = stmt.ColumnInt64(3);
+        replay.brutal_plus_mutators_version = stmt.ColumnInt(8);
         const void* blob = stmt.ColumnBlob(0);
         const int blob_size = stmt.ColumnBytes(0);
         const int format = stmt.ColumnInt(1);
@@ -604,6 +608,8 @@ bool Database::LoadReplayDetails(ReplayRecord& replay, int64_t* row_id) {
             replay.p1.kills = stmt.ColumnInt(4);
             replay.p2.kills = stmt.ColumnInt(5);
             replay.is_weekly = stmt.ColumnInt(6) != 0;
+        }
+        if ((loaded && replay.has_summary_data) || replay.brutal_plus_mutators_version > 0) {
             replay.MutatorsFromJson(stmt.ColumnText(7));
         }
     }
@@ -616,17 +622,52 @@ bool Database::UpdateReplayDetails(const ReplayRecord& replay, int64_t row_id) {
     if (!m_db || blob.empty()) return false;
     // Imports replace the entire row. Only update the version we originally loaded.
     SqliteStmt stmt(m_db, "UPDATE replays SET details_blob=?, details_format=1, details_json=NULL, "
-                          "p1_kills=?, p2_kills=?, is_weekly=?, mutators_json=? "
-                          "WHERE file_path=? AND rowid=? AND file_mtime=?;");
+                          "p1_kills=?, p2_kills=?, is_weekly=?, mutators_json=?, brutal_plus_mutators_version=? "
+                          "WHERE file_path=? AND rowid=? AND file_mtime=? AND brutal_plus_mutators_version<=?;");
     if (!stmt.IsValid()) return false;
     stmt.BindBlob(1, blob);
     stmt.BindInt(2, replay.p1.kills);
     stmt.BindInt(3, replay.p2.kills);
     stmt.BindInt(4, replay.is_weekly ? 1 : 0);
     stmt.BindText(5, replay.MutatorsToJson());
-    stmt.BindText(6, replay.file_path);
-    stmt.BindInt64(7, row_id);
-    stmt.BindInt64(8, replay.file_mtime);
+    stmt.BindInt(6, replay.brutal_plus_mutators_version);
+    stmt.BindText(7, replay.file_path);
+    stmt.BindInt64(8, row_id);
+    stmt.BindInt64(9, replay.file_mtime);
+    stmt.BindInt(10, replay.brutal_plus_mutators_version);
+    if (stmt.Step() != SQLITE_DONE || sqlite3_changes(m_db) != 1) return false;
+    BumpRevision();
+    return true;
+}
+
+std::vector<std::pair<std::string, int64_t>> Database::GetReplaysWithoutBrutalPlusMutators() {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    std::vector<std::pair<std::string, int64_t>> rows;
+    if (!m_db) return rows;
+    SqliteStmt stmt(m_db, "SELECT file_path, rowid FROM replays WHERE brutal_plus BETWEEN 1 AND 6 "
+                          "AND is_weekly=0 AND brutal_plus_mutators_version<? ORDER BY file_mtime DESC;");
+    if (!stmt.IsValid()) return rows;
+    stmt.BindInt(1, ReplayRecord::kBrutalPlusMutatorsVersion);
+    while (stmt.Step() == SQLITE_ROW) rows.emplace_back(stmt.ColumnText(0), stmt.ColumnInt64(1));
+    return rows;
+}
+
+bool Database::UpdateBrutalPlusMutators(const ReplayRecord& replay, int64_t row_id) {
+    if (!replay.IsBrutalPlusMatch() || replay.brutal_plus_mutators_version < ReplayRecord::kBrutalPlusMutatorsVersion)
+        return false;
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (!m_db) return false;
+    SqliteStmt stmt(m_db, "UPDATE replays SET mutators_json=?, brutal_plus_mutators_version=? "
+                          "WHERE file_path=? AND rowid=? AND file_mtime=? AND brutal_plus=? "
+                          "AND is_weekly=0 AND brutal_plus_mutators_version<?;");
+    if (!stmt.IsValid()) return false;
+    stmt.BindText(1, replay.MutatorsToJson());
+    stmt.BindInt(2, replay.brutal_plus_mutators_version);
+    stmt.BindText(3, replay.file_path);
+    stmt.BindInt64(4, row_id);
+    stmt.BindInt64(5, replay.file_mtime);
+    stmt.BindInt(6, replay.brutal_plus);
+    stmt.BindInt(7, replay.brutal_plus_mutators_version);
     if (stmt.Step() != SQLITE_DONE || sqlite3_changes(m_db) != 1) return false;
     BumpRevision();
     return true;

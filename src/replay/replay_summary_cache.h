@@ -28,7 +28,9 @@ inline void LoadSummaryDetails(ReplayRecord& record, Database& db) {
     if (record.file_path.empty()) return;
     int64_t row_id = 0;
     const bool loaded = db.LoadReplayDetails(record, &row_id);
-    if (!loaded || !record.has_summary_data) {
+    const bool needs_mutators = record.IsBrutalPlusMatch() &&
+        record.brutal_plus_mutators_version < ReplayRecord::kBrutalPlusMutatorsVersion;
+    if (!loaded || !record.has_summary_data || needs_mutators) {
         auto full = ReplayParser::ParseFile(Win32Utils::Utf8ToWide(record.file_path));
         if (full && full->file_mtime == record.file_mtime && (full->has_summary_data || !loaded)) {
             record = std::move(*full);

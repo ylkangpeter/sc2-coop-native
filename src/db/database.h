@@ -188,6 +188,8 @@ public:
     // Loads the optional compressed post-game details for an already queried replay.
     bool LoadReplayDetails(ReplayRecord& replay, int64_t* row_id = nullptr);
     bool UpdateReplayDetails(const ReplayRecord& replay, int64_t row_id);
+    std::vector<std::pair<std::string, int64_t>> GetReplaysWithoutBrutalPlusMutators();
+    bool UpdateBrutalPlusMutators(const ReplayRecord& replay, int64_t row_id);
     // Removes cached details while retaining the historical summary row.
     bool ClearReplayDetails(const std::string& file_path);
 

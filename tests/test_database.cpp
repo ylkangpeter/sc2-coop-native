@@ -572,6 +572,31 @@ int main() {
         assert(reloaded.p1.kills == parsed->p1.kills && reloaded.p2.kills == parsed->p2.kills);
     }
 
+    // Backfilling mutators preserves completed details and rejects later writes from a stale cache.
+    {
+        auto replay = recs.front();
+        replay.file_path = "brutal-plus-mutator-backfill.SC2Replay";
+        replay.brutal_plus = 6;
+        replay.is_weekly = false;
+        replay.has_summary_data = true;
+        replay.p1.contributions = {{"hfts", 8}, {"voidrifts", 3}};
+        assert(db.SaveReplay(replay));
+        const auto candidates = db.GetReplaysWithoutBrutalPlusMutators();
+        const auto candidate = std::find_if(candidates.begin(), candidates.end(),
+            [&](const auto& entry) { return entry.first == replay.file_path; });
+        assert(candidate != candidates.end());
+        const auto stale = replay;
+        replay.mutators = {"Heroes from the Storm", "Void Rifts"};
+        replay.brutal_plus_mutators_version = sc2::ReplayRecord::kBrutalPlusMutatorsVersion;
+        assert(db.UpdateBrutalPlusMutators(replay, candidate->second));
+        assert(!db.UpdateReplayDetails(stale, candidate->second));
+        auto loaded = stale;
+        assert(db.LoadReplayDetails(loaded));
+        assert(loaded.mutators == replay.mutators && loaded.brutal_plus_mutators_version == replay.brutal_plus_mutators_version);
+        assert(loaded.p1.contributions.size() == 2 && loaded.p1.contributions[0].count == 8);
+        assert(!db.UpdateBrutalPlusMutators(replay, candidate->second));
+    }
+
     // Legacy epoch placeholders must not move the career calendar to 1970.
     const auto original_calendar = db.CalculateStats(sc2::StatsFilter{});
     auto epoch = recs.front();

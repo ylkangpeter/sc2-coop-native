@@ -57,6 +57,7 @@ struct TrackerSummary {
     bool bonus_known = false;
     bool complete = false;
     std::vector<std::string> tracker_mutators;
+    std::vector<std::string> inferred_mutators;
     int start_loop = -1; // Start of play, to exclude subsequent UI clicks from the mutation lobby.
 };
 
@@ -86,7 +87,7 @@ public:
     static TrackerSummary DecodeTrackerEvents(const std::vector<uint8_t>& tracker_bytes,
                                               const PlayerInfo& p1, const PlayerInfo& p2,
                                               const std::string& map_name, const std::vector<DroneOrder>& drones = {},
-                                              int end_loop = -1);
+                                              int end_loop = -1, bool detect_brutal_plus_mutators = false);
     static TrackerSummary DecodeTrackerEvents(const std::vector<uint8_t>& tracker_bytes,
                                               int p1_total_kills, int p2_total_kills,
                                               const std::string& p1_cmdr, const std::string& p2_cmdr);

@@ -94,7 +94,11 @@ static void DecodeMatchEvents(const std::wstring& path, const nlohmann::json& me
     TrackerSummary summary;
     if (MpqReader::ReadFile(path, "replay.tracker.events", tracker)) {
         const int end_loop = MatchEndLoop(record.duration_seconds, record.raw_map_name, victory, signals, {});
-        summary = S2Decoder::DecodeTrackerEvents(tracker, record.p1, record.p2, record.map_name, signals.drones, end_loop);
+        const bool detect_brutal_plus = !extension && record.IsBrutalPlusMatch();
+        summary = S2Decoder::DecodeTrackerEvents(tracker, record.p1, record.p2, record.map_name, signals.drones,
+                                                end_loop, detect_brutal_plus);
+        if (detect_brutal_plus && summary.complete)
+            record.brutal_plus_mutators_version = ReplayRecord::kBrutalPlusMutatorsVersion;
     }
     record.has_summary_data = summary.complete;
     if (summary.complete) {
@@ -114,7 +118,7 @@ static void DecodeMatchEvents(const std::wstring& path, const nlohmann::json& me
     }
     record.duration_seconds = MatchDuration(record.duration_seconds, record.raw_map_name, victory, signals, summary.objectives);
     ApplyMatchMutators(record, slots, extension, weekly, cache_mutators, signals.lobby_actions,
-                       summary.start_loop, summary.tracker_mutators);
+                       summary.start_loop, summary.tracker_mutators, summary.inferred_mutators);
 }
 
 std::optional<ReplayRecord> ReplayParser::ParseFile(const std::wstring& replay_path, ReplayParseDepth depth) {

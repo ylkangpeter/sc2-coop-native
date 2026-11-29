@@ -10,6 +10,13 @@ int main() {
     sc2::ApplyMatchMutators(record, {slot}, false, false, {}, {}, -1, {});
     assert(record.mutators.size() == 2 && record.mutators[0] == "Walking Infested" && record.mutators[1] == "Outbreak");
     assert(!record.is_weekly && !record.is_custom_mutation);
+    assert(record.IsBrutalPlusMatch());
+    sc2::ApplyMatchMutators(record, {slot}, false, false, {}, {}, -1, {}, {"Void Rifts"});
+    assert(record.mutators == std::vector<std::string>({"Walking Infested", "Outbreak"}));
+    sc2::ApplyMatchMutators(record, {}, false, false, {}, {}, -1, {}, {"Void Rifts", "Void Rifts"});
+    assert(record.IsBrutalPlusMatch() && record.mutators == std::vector<std::string>{"Void Rifts"});
+    sc2::ApplyMatchMutators(record, {}, true, true, {"Long Range"}, {}, -1, {}, {"Void Rifts"});
+    assert(!record.IsBrutalPlusMatch() && record.mutators == std::vector<std::string>{"Long Range"});
     record.brutal_plus = 0;
     sc2::ApplyMatchMutators(record, {}, true, true, {"Void Rifts"}, {{10, 41}}, 100, {});
     assert(record.is_weekly && !record.is_custom_mutation && record.mutators.size() == 1 && record.mutators[0] == "Void Rifts");

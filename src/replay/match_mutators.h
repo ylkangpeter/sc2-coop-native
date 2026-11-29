@@ -143,7 +143,8 @@ inline std::string NormalizeMutation(std::string name) {
 inline void ApplyMatchMutators(ReplayRecord& record, const std::vector<DecodedSlot>& slots,
                                bool extension, bool weekly, const std::vector<std::string>& cache_mutators,
                                const std::vector<LobbyAction>& actions, int start_loop,
-                               const std::vector<std::string>& tracker_mutators) {
+                               const std::vector<std::string>& tracker_mutators,
+                               const std::vector<std::string>& inferred_mutators = {}) {
     record.mutators.clear();
     auto add = [&](std::string name, bool repeat = false) {
         name = NormalizeMutation(std::move(name));
@@ -153,12 +154,13 @@ inline void ApplyMatchMutators(ReplayRecord& record, const std::vector<DecodedSl
     record.is_weekly = extension && weekly;
     record.is_custom_mutation = extension && !record.is_weekly;
     if (record.is_weekly) for (const auto& name : cache_mutators) add(name);
-    if (!extension && record.brutal_plus > 0) {
+    if (record.IsBrutalPlusMatch()) {
         for (const auto& slot : slots) if (slot.control == 2 && slot.brutal_plus > 0) {
             for (int index : slot.retry_mutators)
                 if (index > 0 && static_cast<size_t>(index) <= kRetryMutationNames.size()) add(kRetryMutationNames[index - 1]);
-            break;
+            if (!record.mutators.empty()) break;
         }
+        if (record.mutators.empty()) for (const auto& name : inferred_mutators) add(name);
     }
     if (extension && !record.is_weekly) {
         int panel = 0, last_loop = -1;

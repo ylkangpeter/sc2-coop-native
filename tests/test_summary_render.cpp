@@ -92,6 +92,22 @@ int main() {
         assert(reference.first > 0 && reference.second > 0);
         auto actual = render_banner(rx, rw);
         assert(actual == reference);
+        auto mutator_label_rendered = [&] {
+            return std::any_of(pixels + 2 * width, pixels + int(height * 0.035f) * width,
+                [](uint32_t pixel) { return (pixel & 0xffffff) == 0xffd687; });
+        };
+        assert(!mutator_label_rendered());
+        record.is_weekly = false;
+        record.brutal_plus = 6;
+        record.difficulty = "Brutal+6";
+        for (const auto* language : {"zh_CN", "en_US"}) {
+            assert(sc2::I18n::SetLanguage(language));
+            assert(std::string(sc2::TR("Identified mutators")) ==
+                (sc2::I18n::IsChinese() ? "可识别因子" : "Identified mutators"));
+            render_banner(rx, rw);
+            assert(mutator_label_rendered());
+        }
+        sc2::I18n::SetLanguage("zh_CN");
         sc2::DrawSummarySection(dc, fonts, rx, rw, height, 160, height / 4,
             record.p1.commander, record.p1.name, 1, "", {30, 0, 30, 0, 30, 0},
             record.p1.units, record.p1.contributions, 100, RGB(0, 128, 248), false, "");
