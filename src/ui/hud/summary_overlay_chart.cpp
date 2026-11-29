@@ -39,13 +39,15 @@ void DrawSummaryChart(HDC hdc, const SummaryOverlayFonts& fonts,
     int pw = cw - 70;
     int ph = ch - 58;
 
-    // Chart Title (Centered above plot, Eurostile bold #DDDDDD)
-    SelectObject(hdc, fonts.hFontChartTitle);
-    SetTextColor(hdc, RGB(225, 230, 240));
-    RECT rcTitle = { px, cy, px + pw, cy + 24 };
-    DrawTextW(hdc, title.c_str(), -1, &rcTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    auto draw_title = [&] {
+        SelectObject(hdc, fonts.hFontChartTitle);
+        SetTextColor(hdc, RGB(225, 230, 240));
+        RECT rcTitle = {px, cy, px + pw, cy + 24};
+        DrawTextW(hdc, title.c_str(), -1, &rcTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    };
 
     if ((times1.empty() || vals1.empty()) && (times2.empty() || vals2.empty())) {
+        draw_title();
         SelectObject(hdc, fonts.hFontAxis);
         SetTextColor(hdc, RGB(170, 170, 170));
         RECT empty = {px, py, px + pw, py + ph};
@@ -66,38 +68,57 @@ void DrawSummaryChart(HDC hdc, const SummaryOverlayFonts& fonts,
     measure(times1, vals1);
     measure(times2, vals2);
 
-    // Clean round Y intervals matching reference screenshot
-    if (max_val > 10000.0f) max_val = std::ceil(max_val / 4000.0f) * 4000.0f;
-    else if (max_val > 4000.0f) max_val = std::ceil(max_val / 2000.0f) * 2000.0f;
-    else if (max_val > 1000.0f) max_val = std::ceil(max_val / 1000.0f) * 1000.0f;
-    else if (max_val > 400.0f) max_val = std::ceil(max_val / 200.0f) * 200.0f;
-    else if (max_val > 100.0f) max_val = std::ceil(max_val / 50.0f) * 50.0f;
-    else max_val = std::ceil(max_val / 20.0f) * 20.0f;
-    if (max_val < 40.0f) max_val = 40.0f;
-
-    // Draw horizontal grid lines & Y labels (4 intervals, color #333333)
     SelectObject(hdc, fonts.hFontAxis);
+    TEXTMETRICW axis_font{};
+    GetTextMetricsW(hdc, &axis_font);
+    const int y_intervals = std::clamp(ph / std::max(1L, axis_font.tmHeight + 4), 2L, 6L);
+    const float min_step = std::max(1.0f, max_val / y_intervals);
+    const float magnitude = std::pow(10.0f, std::floor(std::log10(min_step)));
+    float y_step = 10.0f * magnitude;
+    for (float multiple : {1.0f, 2.0f, 5.0f}) {
+        if (multiple * magnitude >= min_step) {
+            y_step = multiple * magnitude;
+            break;
+        }
+    }
+    const int y_ticks = static_cast<int>(std::ceil(max_val / y_step));
+    max_val = y_ticks * y_step;
+
+    const std::wstring max_label = FormatChartValue(max_val);
+    SIZE max_label_size{};
+    GetTextExtentPoint32W(hdc, max_label.c_str(), static_cast<int>(max_label.size()), &max_label_size);
+    px = cx + std::max(55L, max_label_size.cx + 12);
+    pw = cx + cw - 15 - px;
+    if (pw <= 0 || ph <= 0) return;
+    draw_title();
+    SelectObject(hdc, fonts.hFontAxis);
+
     SetTextColor(hdc, RGB(170, 170, 170));
     HPEN hPenGrid = CreatePen(PS_SOLID, 1, RGB(55, 55, 55));
     HGDIOBJ hOldPen = SelectObject(hdc, hPenGrid);
 
-    for (int i = 0; i <= 4; ++i) {
-        float frac = (float)i / 4.0f;
+    for (int i = 0; i <= y_ticks; ++i) {
+        float frac = (float)i / y_ticks;
         int ly = py + ph - (int)(frac * ph);
-        float cur_val = frac * max_val;
+        float cur_val = i * y_step;
 
         MoveToEx(hdc, px, ly, nullptr);
         LineTo(hdc, px + pw, ly);
 
         std::wstring lbl = FormatChartValue(cur_val);
-        RECT rcLbl = { cx + 2, ly - 8, px - 6, ly + 8 };
+        const int half_label_height = (axis_font.tmHeight + 1) / 2;
+        RECT rcLbl = {cx + 2, ly - half_label_height, px - 6, ly + half_label_height};
         DrawTextW(hdc, lbl.c_str(), -1, &rcLbl, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     }
 
-    // Draw vertical grid lines & X labels (every 100s)
-    float time_step = 100.0f;
-    if (max_time > 2400.0f) time_step = 200.0f;
-    else if (max_time < 600.0f) time_step = 60.0f;
+    const std::wstring last_label = FormatChartSeconds(max_time);
+    SIZE label_size{};
+    GetTextExtentPoint32W(hdc, last_label.c_str(), static_cast<int>(last_label.size()), &label_size);
+    const int label_spacing = fonts.hFontRotated
+        ? std::max(24L, axis_font.tmHeight * 2)
+        : std::max(24L, label_size.cx + 8);
+    const int time_intervals = std::max(1, pw / label_spacing);
+    const float time_step = std::ceil(max_time / time_intervals / 10.0f) * 10.0f;
 
     for (float cur_time = 0.0f; cur_time <= max_time + 0.1f; cur_time += time_step) {
         int lx = px + (int)((cur_time / max_time) * pw);
@@ -115,7 +136,7 @@ void DrawSummaryChart(HDC hdc, const SummaryOverlayFonts& fonts,
         } else {
             SelectObject(hdc, fonts.hFontAxis);
             SetTextColor(hdc, RGB(170, 170, 170));
-            RECT rcTLbl = { lx - 20, py + ph + 4, lx + 20, py + ph + 18 };
+            RECT rcTLbl = { lx - label_spacing / 2, py + ph + 4, lx + label_spacing / 2, py + ph + 4 + axis_font.tmHeight };
             DrawTextW(hdc, t_lbl.c_str(), -1, &rcTLbl, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
     }

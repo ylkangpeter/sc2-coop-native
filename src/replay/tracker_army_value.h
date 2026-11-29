@@ -82,6 +82,7 @@ public:
         offset_ += c[0] + c[1] + c[2] + c[3];
     }
     void RemoveCreated(const std::string& unit) { --counts_[unit].made; }
+    void RemoveMorphLosses(const std::string& unit, int count) { counts_[unit].lost -= count; }
     void Upgrade(const std::string& upgrade) {
         if (tracker_reference::tychus_base_upgrades.count(upgrade)) offset_ += player_.prestige_name=="Lone Wolf" ? 937.5f : 750;
         else if (tracker_reference::tychus_ultimate_upgrades.count(upgrade) && player_.prestige_name!="Lone Wolf") offset_ += 1600;

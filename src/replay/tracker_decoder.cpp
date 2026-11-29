@@ -28,6 +28,9 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
     int amon_kills = 0;
     std::unordered_set<int64_t> biomass_locusts, broodlord_broodlings, glevig_spawns, murvar_spawns;
     std::unordered_set<int64_t> mind_controlled, dummy_zerglings, dragged_units;
+    auto is_temporary_spawn = [&](int64_t id) {
+        return glevig_spawns.count(id) || murvar_spawns.count(id) || broodlord_broodlings.count(id);
+    };
     int last_biomass_x = -1, last_biomass_y = -1, last_biomass_loop = -1;
     int archon_merges[17] = {};
     auto is_enemy = [&](int owner) { return IsTrackerEnemy(map_name, owner); };
@@ -211,7 +214,10 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
                             continue;
                         }
                         auto a=tracker_reference::unit_names.find(previous), b=tracker_reference::unit_names.find(unit_type);
-                        bool created=a!=tracker_reference::unit_names.end() && b!=tracker_reference::unit_names.end() && a->second!=b->second && unit_type!="SCVMengsk" && unit_type!="TrooperMengsk" && unit_type!="Hellion" && unit_type!="HellionTank";
+                        bool created = a != tracker_reference::unit_names.end() &&
+                            b != tracker_reference::unit_names.end() && a->second != b->second &&
+                            !is_temporary_spawn(unit_id) && unit_type != "SCVMengsk" &&
+                            unit_type != "TrooperMengsk" && unit_type != "Hellion" && unit_type != "HellionTank";
                         auto& stats=old->second.owner==1?p1_unit_stats:old->second.owner==2?p2_unit_stats:amon_unit_stats;
                         if (created) ++stats[unit_type].created;
                         if (old->second.owner==1) army1.Morph(previous,unit_type,created);
@@ -254,7 +260,21 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
                 ++stats[revival->second].lost;
             }
             live_units[unit_id] = { unit_type, control_pid, event_id == 1 };
-            bool excluded_spawn = glevig_spawns.count(unit_id) || murvar_spawns.count(unit_id) || broodlord_broodlings.count(unit_id);
+            bool excluded_spawn = is_temporary_spawn(unit_id);
+            static const std::unordered_map<std::string, std::string> primal_combat_inputs = {
+                {"DehakaRavasaur", "DehakaZerglingLevel2"}, {"DehakaRoachLevel3", "DehakaRoachLevel2"},
+                {"DehakaGuardianFightMorph", "DehakaRoachLevel2"}, {"ImpalerDehaka", "DehakaHydraliskLevel2"},
+                {"DehakaMutaliskLevel3FightMorph", "DehakaHydraliskLevel2"},
+                {"DehakaPrimalSwarmHost", "DehakaSwarmHost"}, {"DehakaUltraliskLevel3", "DehakaUltraliskLevel2"}};
+            if (!excluded_spawn && (control_pid == 1 || control_pid == 2)) {
+                if (auto input = primal_combat_inputs.find(unit_type); input != primal_combat_inputs.end()) {
+                    auto& stats = control_pid == 1 ? p1_unit_stats : p2_unit_stats;
+                    auto& army = control_pid == 1 ? army1 : army2;
+                    // The two input units die in primal combat, but their value carries into the morph.
+                    stats[input->second].lost -= 2;
+                    army.RemoveMorphLosses(input->second, 2);
+                }
+            }
             if (!excluded_spawn && control_pid == 1) army1.Born(unit_type,creator_ability);
             if (!excluded_spawn && control_pid == 2) army2.Born(unit_type,creator_ability);
 
@@ -366,8 +386,7 @@ TrackerSummary S2Decoder::DecodeTrackerEvents(const std::vector<uint8_t>& tracke
                 bool excluded = uinfo.type=="FuelCellPickupUnit" || uinfo.type=="ForceField" || uinfo.type=="Scarab";
                 bool salvage = killer_pid == uinfo.owner && (uinfo.type=="Bunker" || uinfo.type=="ArtilleryMengsk" || uinfo.type=="PerditionTurret" || uinfo.type=="PerditionTurretUnderground" || uinfo.type=="FlamingBetty" || uinfo.type=="KelMorianGrenadeTurret" || uinfo.type=="KelMorianMissileTurret" || uinfo.type=="NovaACLaserTurret" || uinfo.type=="TychusSCVAutoTurret" || uinfo.type=="BunkerDepotMengsk");
                 const auto& victim_commander = uinfo.owner == 1 ? p1.commander : p2.commander;
-                bool ignore_loss = salvage || glevig_spawns.count(unit_id) || murvar_spawns.count(unit_id) ||
-                    broodlord_broodlings.count(unit_id) || dragged_units.count(unit_id) ||
+                bool ignore_loss = salvage || is_temporary_spawn(unit_id) || dragged_units.count(unit_id) ||
                     (dummy_zerglings.count(unit_id) && !killer_pid) ||
                     (uinfo.type == "Drone" && !killer_pid) ||
                     (victim_commander == "Abathur" && !killer_pid &&

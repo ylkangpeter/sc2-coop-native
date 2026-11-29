@@ -80,7 +80,7 @@ struct ChatRecord {
 };
 
 struct ReplayRecord {
-    static constexpr int kSummaryCacheVersion = 2;
+    static constexpr int kSummaryCacheVersion = 3;
     static constexpr size_t kMaxStoredSeriesPoints = 256;
 
     std::string file_path;
@@ -246,13 +246,15 @@ struct ReplayRecord {
         if (json_str.empty()) return false;
         try {
             auto j = nlohmann::json::parse(json_str);
-            has_summary_data = j.value("summary_version", 0) >= kSummaryCacheVersion;
+            const int summary_version = j.value("summary_version", 0);
+            has_summary_data = summary_version >= kSummaryCacheVersion;
             is_custom_mutation = j.value("is_custom_mutation", false);
             ally_difficulty = j.value("ally_difficulty", "");
             p1.contributions = j.value("p1_contributions", std::vector<Contribution>{});
             p2.contributions = j.value("p2_contributions", std::vector<Contribution>{});
             enemy_comp = j.value("enemy_comp", "");
-            bonus_earned = has_summary_data ? j.value("bonus_earned", -1) : -1;
+            // Previous tracker-based summaries still have valid bonuses if the replay is unavailable.
+            bonus_earned = summary_version >= 2 ? j.value("bonus_earned", -1) : -1;
             bonus_total = j.value("bonus_total", 0);
 
             auto DeserializeUnits = [](const nlohmann::json& arr) {

@@ -12,6 +12,7 @@
 #include <stb/stb_image.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <sstream>
 #include <fstream>
 #include <iomanip>
@@ -140,7 +141,7 @@ void SummaryOverlay::Shutdown() {
 
 void SummaryOverlay::ShowMatch(const ReplayRecord& rec, bool is_best_time, float duration, bool live) {
     m_live = live;
-    const auto& state = AppState::Instance();
+    auto& state = AppState::Instance();
     m_show_session = live && state.hud_show_session;
     m_session_wins = state.session_wins;
     m_session_games = state.session_games;
@@ -160,6 +161,22 @@ void SummaryOverlay::ShowMatch(const ReplayRecord& rec, bool is_best_time, float
         } catch (const std::exception& e) {
             std::cerr << "SummaryOverlay fallback parse error: " << e.what() << "\n";
         }
+    }
+
+    // Order the HUD by replay owner while keeping tracker and database slots in their original order.
+    const std::filesystem::path replay_path(ToWide(m_current_record.file_path));
+    auto is_in_path = [&](const PlayerInfo& player) {
+        return !player.handle.empty() &&
+            std::find(replay_path.begin(), replay_path.end(), ToWide(player.handle)) != replay_path.end();
+    };
+    const auto& first = m_current_record.p1;
+    const auto& second = m_current_record.p2;
+    const bool first_in_path = is_in_path(first);
+    const bool second_in_path = is_in_path(second);
+    if (!first_in_path && (second_in_path ||
+            (state.HasUserHandle(second.handle) && !state.HasUserHandle(first.handle)))) {
+        std::swap(m_current_record.p1, m_current_record.p2);
+        std::swap(m_current_record.p1_series, m_current_record.p2_series);
     }
 
     auto find_current = [&] {

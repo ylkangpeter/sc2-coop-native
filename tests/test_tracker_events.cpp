@@ -1,4 +1,5 @@
 #include "replay/s2_decoder.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -62,5 +63,28 @@ int main() {
     assert(controlled);
     auto cutoff = sc2::S2Decoder::DecodeTrackerEvents(events.data,p1,p2,"Rifts to Korhal",drones,6);
     assert(cutoff.complete && cutoff.p1_series.army_value.size() == 1);
+
+    TrackerEvents primal;
+    primal.event(20, 8, 0);
+    primal.unit(1, 1, "DehakaRoachLevel2", 1);
+    primal.unit(1, 2, "DehakaRoachLevel2", 1);
+    primal.stats(1);
+    for (int tag : {1, 2}) {
+        primal.event(1, 2, 3); primal.number(0, tag); primal.number(1, 0); primal.number(2, 1);
+    }
+    primal.unit(1, 3, "DehakaRoachLevel3", 1);
+    primal.stats(1);
+    primal.unit(1, 4, "CoopDehakaGlevigEggRoach", 1);
+    primal.unit(4, 4, "DehakaRoachLevel2", 1);
+    primal.stats(1);
+    primal.event(1, 2, 3); primal.number(0, 3); primal.number(1, 0); primal.number(2, 3);
+    primal.stats(1);
+    p1.commander = "Dehaka";
+    auto dehaka = sc2::S2Decoder::DecodeTrackerEvents(primal.data, p1, p2, "Miner Evacuation", {});
+    assert(dehaka.complete);
+    assert(dehaka.p1_series.army_value == std::vector<float>({200, 200, 200, 0}));
+    auto roach = std::find_if(dehaka.p1_units.begin(), dehaka.p1_units.end(),
+        [](const sc2::UnitStat& unit) { return unit.name == "Primal Roach"; });
+    assert(roach != dehaka.p1_units.end() && roach->created == 2 && roach->lost == 0);
     std::cout << "Tracker owner, upgrade, completion and cutoff tests passed.\n";
 }
