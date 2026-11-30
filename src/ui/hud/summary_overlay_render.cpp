@@ -112,29 +112,32 @@ void DrawSummaryBanner(HDC hdc, uint32_t* pixels, int width, int height,
                        const std::string& random_commander, const std::string& random_prestige) {
     // Mutators occupy their own row so that long player names stay legible.
     const int icon_size = std::max(16, (int)(height * 0.030f));
-    const int icon_pitch = icon_size + 2;
-    const bool show_mutator_label = r.IsBrutalPlusMatch() && !r.mutators.empty();
-    const int label_gap = show_mutator_label ? 8 : 0;
-    std::wstring label;
-    int label_width = 0;
-    if (show_mutator_label) {
-        label = ToWide(TR("Identified mutators"));
+    constexpr int icon_gap = 2;
+    const int icon_pitch = icon_size + icon_gap;
+    const bool show_suffix = r.IsBrutalPlusMatch() && !r.mutators.empty();
+    const int suffix_gap = show_suffix ? 8 : 0;
+    std::wstring suffix;
+    int suffix_width = 0;
+    if (show_suffix) {
+        suffix = ToWide(TR("etc."));
         SelectObject(hdc, fonts.hFontMap);
-        SIZE label_size{};
-        GetTextExtentPoint32W(hdc, label.c_str(), static_cast<int>(label.size()), &label_size);
-        label_width = std::clamp(static_cast<int>(label_size.cx), 0, std::max(0, rw - label_gap - icon_pitch));
+        SIZE suffix_size{};
+        GetTextExtentPoint32W(hdc, suffix.c_str(), static_cast<int>(suffix.size()), &suffix_size);
+        suffix_width = std::clamp(static_cast<int>(suffix_size.cx), 0, std::max(0, rw - suffix_gap - icon_size));
     }
     const int icon_count = std::min(static_cast<int>(r.mutators.size()),
-                                    std::max(1, (rw - label_width - label_gap) / icon_pitch));
-    const int group_x = rx + (rw - icon_count * icon_pitch - label_width - label_gap) / 2;
-    if (label_width > 0) {
-        SetTextColor(hdc, RGB(255, 214, 135));
-        RECT label_rect = {group_x, 2, group_x + label_width, 2 + icon_size};
-        DrawTextW(hdc, label.c_str(), -1, &label_rect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                                    std::max(1, (rw - suffix_width - suffix_gap + icon_gap) / icon_pitch));
+    const int icons_width = std::max(0, icon_count * icon_pitch - icon_gap);
+    const int group_x = rx + (rw - icons_width - suffix_width - suffix_gap) / 2;
+    for (int i = 0; i < icon_count; ++i) {
+        DrawIconPixels(pixels, width, height, r.mutators[i], group_x + i * icon_pitch, 2, icon_size);
     }
-    const int icon_x = group_x + label_width + label_gap;
-    for (int i = 0; i < icon_count; ++i)
-        DrawIconPixels(pixels, width, height, r.mutators[i], icon_x + i * icon_pitch, 2, icon_size);
+    if (suffix_width > 0) {
+        const int suffix_x = group_x + icons_width + suffix_gap;
+        SetTextColor(hdc, RGB(255, 214, 135));
+        RECT suffix_rect = {suffix_x, 2, suffix_x + suffix_width, 2 + icon_size};
+        DrawTextW(hdc, suffix.c_str(), -1, &suffix_rect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    }
 
     // --- Row 1: Player Names, Victory Banner & Match Timestamp ---
     bool is_win = (r.result == "Victory");

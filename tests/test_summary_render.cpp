@@ -92,21 +92,45 @@ int main() {
         assert(reference.first > 0 && reference.second > 0);
         auto actual = render_banner(rx, rw);
         assert(actual == reference);
-        auto mutator_label_rendered = [&] {
-            return std::any_of(pixels + 2 * width, pixels + int(height * 0.035f) * width,
-                [](uint32_t pixel) { return (pixel & 0xffffff) == 0xffd687; });
+        const int icon_size = std::max(16, int(height * 0.030f));
+        auto mutator_suffix_x = [&] {
+            for (int x = rx; x < rx + rw; ++x) {
+                for (int y = 2; y < 2 + icon_size; ++y) {
+                    if ((pixels[y * width + x] & 0xffffff) == 0xffd687) return x;
+                }
+            }
+            return rx + rw;
         };
-        assert(!mutator_label_rendered());
+        assert(mutator_suffix_x() == rx + rw);
         record.is_weekly = false;
-        record.brutal_plus = 6;
-        record.difficulty = "Brutal+6";
-        for (const auto* language : {"zh_CN", "en_US"}) {
-            assert(sc2::I18n::SetLanguage(language));
-            assert(std::string(sc2::TR("Identified mutators")) ==
-                (sc2::I18n::IsChinese() ? "可识别因子" : "Identified mutators"));
-            render_banner(rx, rw);
-            assert(mutator_label_rendered());
+        for (int tier : {1, 6}) {
+            record.brutal_plus = tier;
+            record.difficulty = "Brutal+" + std::to_string(tier);
+            for (const auto* language : {"zh_CN", "en_US"}) {
+                assert(sc2::I18n::SetLanguage(language));
+                assert(std::string(sc2::TR("etc.")) == (sc2::I18n::IsChinese() ? "等" : "etc."));
+                render_banner(rx, rw);
+                SelectObject(dc, font);
+                const std::wstring suffix = sc2::I18n::IsChinese() ? L"等" : L"etc.";
+                SIZE extent{};
+                assert(GetTextExtentPoint32W(dc, suffix.c_str(), static_cast<int>(suffix.size()), &extent));
+                const int icons_width = static_cast<int>(record.mutators.size()) * (icon_size + 2) - 2;
+                const int icons_right = rx + (rw + icons_width - extent.cx - 8) / 2;
+                const int suffix_x = mutator_suffix_x();
+                assert(suffix_x >= icons_right + 8 && suffix_x < rx + rw);
+                bool last_icon_drawn = false;
+                for (int y = 2; y < 2 + icon_size; ++y) {
+                    for (int x = icons_right - icon_size; x < icons_right; ++x)
+                        last_icon_drawn |= (pixels[y * width + x] & 0xffffff) != 0;
+                    for (int x = icons_right; x < icons_right + 8; ++x)
+                        assert((pixels[y * width + x] & 0xffffff) == 0);
+                }
+                assert(last_icon_drawn);
+            }
         }
+        record.mutators.clear();
+        render_banner(rx, rw);
+        assert(mutator_suffix_x() == rx + rw);
         sc2::I18n::SetLanguage("zh_CN");
         sc2::DrawSummarySection(dc, fonts, rx, rw, height, 160, height / 4,
             record.p1.commander, record.p1.name, 1, "", {30, 0, 30, 0, 30, 0},

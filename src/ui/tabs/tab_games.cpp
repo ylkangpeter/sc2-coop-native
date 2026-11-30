@@ -170,11 +170,13 @@ void TabGames::Render(AppState& state) {
             if (r.mutators.empty()) {
                 ImGui::TextDisabled("-");
             } else {
-                const bool show_mutator_label = r.IsBrutalPlusMatch();
-                if (show_mutator_label) ImGui::TextDisabled("%s", TR("Identified mutators"));
                 for (size_t m = 0; m < r.mutators.size(); ++m) {
-                    if (show_mutator_label || m > 0) ImGui::SameLine(0.0f, 3.0f);
+                    if (m > 0) ImGui::SameLine(0.0f, 3.0f);
                     RenderMutatorBadge(r.mutators[m].c_str(), false, true);
+                }
+                if (r.IsBrutalPlusMatch()) {
+                    ImGui::SameLine(0.0f, 8.0f);
+                    ImGui::TextDisabled("%s", TR("etc."));
                 }
             }
 
