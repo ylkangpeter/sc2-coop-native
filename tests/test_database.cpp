@@ -273,8 +273,8 @@ int main() {
         assert(total_p == 1);
         assert(p_list.size() == 1);
         assert(p_list[0].name == "RealAlly");
-        assert(p_list[0].handles == std::vector<std::string>{"2-S2-1-999999"});
-        const auto identity = sc2::ParseReplayPlayerIdentity(p_list[0].handles[0]);
+        assert(p_list[0].handle == "2-S2-1-999999");
+        const auto identity = sc2::ParseReplayPlayerIdentity(p_list[0].handle);
         assert(std::string_view(identity.region) == "EU");
         assert(identity.account_id == "999999");
         assert(sc2::ParseReplayPlayerIdentity("0-S2-0-0").account_id.empty());
@@ -292,11 +292,17 @@ int main() {
         assert(st.ally_commanders.size() == 1 && st.ally_commanders[0].commander == "Artanis");
         std::cout << "CalculateStats p2_is_me successfully matched user handle for commander stats!" << std::endl;
 
+        const auto eu_key = p_list[0].key;
+        assert(db.SetPlayerNote("RealAlly", "Legacy name-based note"));
+        auto eu = db.QueryPlayers("", "wins", false, 1, 0, total_p, eu_key);
+        assert(eu.size() == 1 && eu.front().note == "Legacy name-based note");
+
         auto other_region = r_swap;
         other_region.p1.name = "MyCNAccount";
         other_region.p1.handle = "5-S2-1-123456";
         other_region.p2.name = "RealAlly";
-        other_region.p2.handle = "5-S2-1-654321";
+        other_region.p2.handle = "5-S2-1-999999";
+        other_region.result = "Defeat";
         other_region.file_path = "C:/Accounts/5-S2-1-123456/Replays/other_region.SC2Replay";
         other_region.game_date = "2025-01-04 12:00:00";
         {
@@ -307,9 +313,35 @@ int main() {
         assert(sc2::ReplayPathHasAccount(other_region.file_path, other_region.p1.handle));
         db.BatchSaveReplays({other_region});
         p_list = db.QueryPlayers("RealAlly", "wins", false, 10, 0, total_p);
-        assert(total_p == 1 && p_list.size() == 1 && p_list[0].total_games == 2);
-        const std::vector<std::string> expected_handles{"2-S2-1-999999", "5-S2-1-654321"};
-        assert(p_list[0].handles == expected_handles);
+        assert(total_p == 2 && p_list.size() == 2);
+        assert(p_list[0].total_games == 1 && p_list[0].wins == 1 && p_list[0].key == eu_key);
+        assert(p_list[1].total_games == 1 && p_list[1].losses == 1 && p_list[1].handle == other_region.p2.handle);
+        assert(p_list[0].note.empty() && p_list[1].note.empty());
+        const auto cn_key = p_list[1].key;
+        assert(db.SetPlayerNote("RealAlly", "EU note", eu_key));
+        assert(db.SetPlayerNote("RealAlly", "CN note", cn_key));
+
+        auto renamed = r_swap;
+        renamed.file_path = "C:/Replays/renamed_ally.SC2Replay";
+        renamed.file_mtime = 100;
+        renamed.p1.name = "NewAlias";
+        db.BatchSaveReplays({renamed});
+        p_list = db.QueryPlayers("RealAlly", "wins", false, 10, 0, total_p);
+        assert(total_p == 2 && p_list.size() == 2);
+        assert(p_list[0].name == "NewAlias" && p_list[0].total_games == 2 && p_list[0].note == "EU note");
+        assert(p_list[1].name == "RealAlly" && p_list[1].total_games == 1 && p_list[1].note == "CN note");
+        const auto eu_games = db.QueryReplays("", 10, 0, total_p, eu_key);
+        assert(total_p == 2 && eu_games.size() == 2 && eu_games[0].file_path == renamed.file_path);
+        const auto cn_games = db.QueryReplays("", 10, 0, total_p, cn_key);
+        assert(total_p == 1 && cn_games.size() == 1 && cn_games[0].file_path == other_region.file_path);
+
+        auto& state = sc2::AppState::Instance();
+        state.OpenPlayerNoteModal("RealAlly", other_region.p2.handle, other_region.region);
+        assert(state.note_modal_data.player_handle == other_region.p2.handle);
+        assert(state.note_modal_data.total_games == 1 && state.note_modal_data.losses == 1);
+        assert(state.note_modal_data.recent_matches.size() == 1);
+        assert(state.note_modal_data.recent_matches.front().commander == other_region.p2.commander);
+        assert(std::string(state.note_edit_buf) == "CN note");
     }
 
     // 9. Test "Unknown" game results not counted as Defeat / Loss

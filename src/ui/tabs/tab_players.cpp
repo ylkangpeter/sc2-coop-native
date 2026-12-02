@@ -164,11 +164,11 @@ void TabPlayers::Render(AppState& state) {
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::InputText("##NoteInput", note_buf, sizeof(note_buf), ImGuiInputTextFlags_EnterReturnsTrue)) {
                 p.note = note_buf;
-                Database::Instance().SetPlayerNote(p.name, p.note);
+                Database::Instance().SetPlayerNote(p.name, p.note, p.key);
             }
             if (ImGui::IsItemDeactivatedAfterEdit()) {
                 p.note = note_buf;
-                Database::Instance().SetPlayerNote(p.name, p.note);
+                Database::Instance().SetPlayerNote(p.name, p.note, p.key);
             }
             ImGui::PopID();
 
@@ -177,35 +177,24 @@ void TabPlayers::Render(AppState& state) {
             ImGui::PushID(static_cast<int>(i * 10 + 2));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
             if (ImGui::SmallButton(TR("Notes"))) {
-                state.OpenPlayerNoteModal(p.name);
+                state.OpenPlayerNoteModal(p.name, p.handle, p.region);
             }
             ImGui::SameLine();
             if (ImGui::SmallButton(TR("Find Games"))) {
-                strncpy_s(state.games_search_buf, p.name.c_str(), sizeof(state.games_search_buf) - 1);
-                state.request_tab_switch = 1; // switch to Games tab
+                state.ShowGamesSearch(p.name, p.key);
             }
             ImGui::PopStyleVar();
             ImGui::PopID();
 
-            std::string servers;
-            std::string account_ids;
-            for (const auto& handle : p.handles) {
-                const auto identity = ParseReplayPlayerIdentity(handle);
-                if (identity.account_id.empty()) continue;
-                if (!account_ids.empty()) {
-                    servers += '\n';
-                    account_ids += '\n';
-                }
-                servers += identity.region;
-                account_ids += identity.account_id;
-            }
+            const auto identity = ParseReplayPlayerIdentity(p.handle);
             ImGui::TableSetColumnIndex(8);
-            if (servers.empty()) ImGui::TextDisabled("-");
-            else ImGui::TextUnformatted(servers.c_str());
+            if (!identity.account_id.empty()) ImGui::TextUnformatted(identity.region);
+            else if (!p.region.empty()) ImGui::TextUnformatted(p.region.c_str());
+            else ImGui::TextDisabled("-");
 
             ImGui::TableSetColumnIndex(9);
-            if (account_ids.empty()) ImGui::TextDisabled("-");
-            else ImGui::TextUnformatted(account_ids.c_str());
+            if (identity.account_id.empty()) ImGui::TextDisabled("-");
+            else ImGui::TextUnformatted(identity.account_id.data(), identity.account_id.data() + identity.account_id.size());
         }
 
         ImGui::EndTable();

@@ -336,11 +336,8 @@ void UIManager::ProcessPendingMatches() {
         if (state.auto_show_summary) {
             SummaryOverlay::Instance().ShowMatch(m.record, m.is_best_time, (float)state.hud_duration_seconds, true);
         }
-        bool p2_is_me = (!m.record.p2.handle.empty() && m.record.file_path.find(m.record.p2.handle) != std::string::npos) ||
-                        (!m.record.p2.handle.empty() && AppState::Instance().HasUserHandle(m.record.p2.handle));
-        std::string ally_name = p2_is_me ? m.record.p1.name : m.record.p2.name;
-        if (AppState::Instance().show_ally_hud && !ally_name.empty()) {
-            AllyToastWindow::Instance().ShowAllyInfo(ally_name, (float)AppState::Instance().hud_duration_seconds);
+        if (state.show_ally_hud) {
+            AllyToastWindow::Instance().ShowAllyInfo(m.record, (float)state.hud_duration_seconds);
         }
     }
 }
@@ -384,7 +381,7 @@ bool UIManager::Init(HINSTANCE hInstance, int nCmdShow) {
     int win_x = mi.rcWork.left + (mon_w - win_w) / 2;
     int win_y = mi.rcWork.top + (mon_h - win_h) / 2;
 
-    m_hwnd = CreateWindowW(m_wc.lpszClassName, L"StarCraft II Co-op Native v1.0.30",
+    m_hwnd = CreateWindowW(m_wc.lpszClassName, L"StarCraft II Co-op Native v1.0.31",
                            WS_OVERLAPPEDWINDOW, win_x, win_y, win_w, win_h,
                            nullptr, nullptr, m_wc.hInstance, nullptr);
 

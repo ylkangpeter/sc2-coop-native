@@ -67,7 +67,6 @@ public:
     bool show_chat_modal = false;
     ReplayRecord chat_replay;
     bool show_note_modal = false;
-    std::string note_target_player;
     char note_edit_buf[1024] = {0};
 
     struct NoteModalRecentMatch {
@@ -81,6 +80,9 @@ public:
     struct NoteModalData {
         bool valid = false;
         std::string player_name;
+        std::string player_key;
+        std::string player_handle;
+        std::string region;
         int total_games = 0;
         int wins = 0;
         int losses = 0;
@@ -90,10 +92,14 @@ public:
     };
     NoteModalData note_modal_data;
 
-    void OpenPlayerNoteModal(const std::string& player_name);
+    const PlayerInfo& ReplayAlly(const ReplayRecord& replay);
+    void OpenPlayerNoteModal(const std::string& player_name, const std::string& handle,
+                             const std::string& region);
+    void ShowGamesSearch(const std::string& label, const std::string& ally_key = {});
 
     // Search filters
     char games_search_buf[256] = {0};
+    std::string games_ally_key;
     char players_search_buf[256] = {0};
 
     // Stats filters

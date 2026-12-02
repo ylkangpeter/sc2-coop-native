@@ -1,5 +1,6 @@
 #include "ally_toast.h"
 #include "../../db/database.h"
+#include "../../replay/player_identity.h"
 #include "../../app_state.h"
 #include "../../utils/win32_utils.h"
 #include "../../i18n/i18n.h"
@@ -73,32 +74,28 @@ void AllyToastWindow::Shutdown() {
     }
 }
 
-void AllyToastWindow::ShowAllyInfo(const std::string& ally_name, float duration) {
-    if (ally_name.empty()) return;
+void AllyToastWindow::ShowAllyInfo(const ReplayRecord& replay, float duration) {
+    const auto& ally = AppState::Instance().ReplayAlly(replay);
+    if (ally.name.empty()) return;
 
-    m_ally_name = Win32Utils::CleanPlayerName(ally_name);
-    m_note = Database::Instance().GetPlayerNote(m_ally_name);
-
-    // Query stats for this player
-    int total_dummy = 0;
-    auto players = Database::Instance().QueryPlayers(m_ally_name, "total_games", false, 5, 0, total_dummy);
-    bool found_exact = false;
-    for (const auto& p : players) {
-        if (p.name == m_ally_name) {
-            m_total_games = p.total_games;
-            m_wins = p.wins;
-            m_winrate = p.winrate;
-            m_apm = p.median_apm;
-            if (m_note.empty()) m_note = p.note;
-            found_exact = true;
-            break;
-        }
-    }
-    if (!found_exact) {
+    m_ally_name = Win32Utils::CleanPlayerName(ally.name);
+    const auto player_key = ReplayPlayerKey(replay.region, ally.name, ally.handle);
+    auto& db = Database::Instance();
+    int count = 0;
+    const auto players = db.QueryPlayers("", "total_games", false, 1, 0, count, player_key);
+    if (!players.empty()) {
+        const auto& player = players.front();
+        m_total_games = player.total_games;
+        m_wins = player.wins;
+        m_winrate = player.winrate;
+        m_apm = player.median_apm;
+        m_note = player.note;
+    } else {
         m_total_games = 0;
         m_wins = 0;
         m_winrate = 0.0;
         m_apm = 0;
+        m_note = db.GetPlayerNote(ally.name, player_key);
     }
 
     m_remaining_time = duration > 0.0f ? duration : (float)AppState::Instance().hud_duration_seconds;
@@ -131,26 +128,17 @@ void AllyToastWindow::Hide() {
     }
 }
 
-void AllyToastWindow::Toggle(const std::string& ally_name) {
+void AllyToastWindow::Toggle() {
     if (m_active) {
-        std::string clean = Win32Utils::CleanPlayerName(ally_name);
-        if (!clean.empty() && clean != m_ally_name) {
-            ShowAllyInfo(clean);
-        } else {
-            Hide();
-        }
+        Hide();
+        return;
+    }
+    int total = 0;
+    const auto replays = Database::Instance().QueryReplays("", 1, 0, total);
+    if (!replays.empty() && !AppState::Instance().ReplayAlly(replays.front()).name.empty()) {
+        ShowAllyInfo(replays.front());
     } else {
-        if (!ally_name.empty()) {
-            ShowAllyInfo(ally_name);
-        } else {
-            int total = 0;
-            auto replays = Database::Instance().QueryReplays("", 1, 0, total);
-            if (!replays.empty() && !replays[0].p2.name.empty()) {
-                ShowAllyInfo(replays[0].p2.name);
-            } else {
-                ShowTestToast();
-            }
-        }
+        ShowTestToast();
     }
 }
 

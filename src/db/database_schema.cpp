@@ -4,6 +4,7 @@
 #include <iostream>
 #include <cstring>
 #include "../app_state.h"
+#include "../replay/player_identity.h"
 #include <nlohmann/json.hpp>
 
 namespace sc2 {
@@ -23,6 +24,34 @@ static void SqliteIsUserHandle(sqlite3_context* context, int argc, sqlite3_value
     std::string handle(reinterpret_cast<const char*>(text));
     bool is_user = AppState::Instance().HasUserHandle(handle);
     sqlite3_result_int(context, is_user ? 1 : 0);
+}
+
+std::string SqliteText(sqlite3_value* value) {
+    const auto* text = sqlite3_value_text(value);
+    if (!text) return {};
+    return std::string(reinterpret_cast<const char*>(text), sqlite3_value_bytes(value));
+}
+
+bool SqliteReplayOwnerIsP2(sqlite3_value** args) {
+    const auto p2_handle = SqliteText(args[2]);
+    return ReplayOwnerIsP2(SqliteText(args[0]), SqliteText(args[1]), p2_handle,
+                           AppState::Instance().HasUserHandle(p2_handle));
+}
+
+void SqliteReplayOwner(sqlite3_context* context, int, sqlite3_value** args) {
+    sqlite3_result_int(context, SqliteReplayOwnerIsP2(args));
+}
+
+void SqlitePlayerKey(sqlite3_context* context, int, sqlite3_value** args) {
+    const auto key = ReplayPlayerKey(SqliteText(args[0]), SqliteText(args[1]), SqliteText(args[2]));
+    sqlite3_result_text(context, key.c_str(), static_cast<int>(key.size()), SQLITE_TRANSIENT);
+}
+
+void SqliteAllyKey(sqlite3_context* context, int, sqlite3_value** args) {
+    const bool p2_is_owner = SqliteReplayOwnerIsP2(args);
+    const auto key = ReplayPlayerKey(SqliteText(args[3]), SqliteText(args[p2_is_owner ? 4 : 5]),
+                                     SqliteText(args[p2_is_owner ? 1 : 2]));
+    sqlite3_result_text(context, key.c_str(), static_cast<int>(key.size()), SQLITE_TRANSIENT);
 }
 
 } // namespace
@@ -70,8 +99,11 @@ bool Database::Open(const std::string& db_path) {
     }
 
     // Register custom SQLite scalar functions
-    if (sqlite3_create_function(m_db, "is_user_handle", 1, SQLITE_UTF8, nullptr, SqliteIsUserHandle, nullptr, nullptr) != SQLITE_OK) {
-        std::cerr << "Failed to register SQLite user-handle function: " << sqlite3_errmsg(m_db) << std::endl;
+    if (sqlite3_create_function(m_db, "is_user_handle", 1, SQLITE_UTF8, nullptr, SqliteIsUserHandle, nullptr, nullptr) != SQLITE_OK ||
+        sqlite3_create_function(m_db, "replay_owner_is_p2", 3, SQLITE_UTF8, nullptr, SqliteReplayOwner, nullptr, nullptr) != SQLITE_OK ||
+        sqlite3_create_function(m_db, "replay_player_key", 3, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, SqlitePlayerKey, nullptr, nullptr) != SQLITE_OK ||
+        sqlite3_create_function(m_db, "replay_ally_key", 6, SQLITE_UTF8, nullptr, SqliteAllyKey, nullptr, nullptr) != SQLITE_OK) {
+        std::cerr << "Failed to register SQLite player identity functions: " << sqlite3_errmsg(m_db) << std::endl;
         Close();
         return false;
     }
@@ -111,6 +143,12 @@ bool Database::Open(const std::string& db_path) {
             player_name TEXT PRIMARY KEY,
             note TEXT,
             updated_at INTEGER
+        );
+
+        CREATE TABLE IF NOT EXISTS player_account_notes (
+            player_key TEXT PRIMARY KEY,
+            note TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS settings (

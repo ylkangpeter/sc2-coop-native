@@ -94,7 +94,7 @@
   "Next >": "下页 >",
   "Last >>": "尾页 >>",
   "page_info_format": "第 %d / %d 页 (共 %d 场比赛)",
-  "Search_Players_Hint": "按玩家名称或备注搜索...",
+  "Search_Players_Hint": "按玩家名称、账号 ID 或备注搜索...",
   "Sort:": "排序:",
   "Wins": "胜利",
   "Losses": "失败",

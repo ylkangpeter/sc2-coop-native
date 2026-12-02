@@ -1,6 +1,7 @@
 #pragma once
 
 #include <charconv>
+#include <string>
 #include <string_view>
 
 namespace sc2 {
@@ -49,6 +50,22 @@ inline bool ReplayPathHasAccount(std::string_view path, std::string_view handle)
         start = separator + 1;
     }
     return false;
+}
+
+inline bool ReplayOwnerIsP2(std::string_view path, std::string_view p1_handle,
+                            std::string_view p2_handle, bool p2_is_local) {
+    return ReplayPathHasAccount(path, p2_handle) ||
+           (!ReplayPathHasAccount(path, p1_handle) && p2_is_local);
+}
+
+inline std::string ReplayPlayerKey(std::string_view region, std::string_view name, std::string_view handle) {
+    if (!ParseReplayPlayerIdentity(handle).account_id.empty()) return std::string(handle);
+    if (name.empty()) return {};
+    std::string key = "name:";
+    key += region;
+    key += ':';
+    key += name;
+    return key;
 }
 
 } // namespace sc2

@@ -5,6 +5,8 @@
 
 namespace sc2 {
 
+struct ReplayRecord;
+
 class AllyToastWindow {
 public:
     static AllyToastWindow& Instance();
@@ -12,10 +14,10 @@ public:
     void Init(HINSTANCE hInstance);
     void Shutdown();
 
-    void ShowAllyInfo(const std::string& ally_name, float duration = 10.0f);
+    void ShowAllyInfo(const ReplayRecord& replay, float duration = 10.0f);
     void ShowTestToast();
     void Hide();
-    void Toggle(const std::string& ally_name = "");
+    void Toggle();
     void Refresh();
     void Update(float delta_time);
 

@@ -2,7 +2,7 @@
 #include "../../app_state.h"
 #include "../../db/database.h"
 #include "../../i18n/i18n.h"
-#include "../../utils/win32_utils.h"
+#include "../../replay/player_identity.h"
 
 #include <imgui.h>
 #include <string>
@@ -25,13 +25,20 @@ void ModalPlayerNote::Render(AppState& state) {
 
     if (ImGui::BeginPopupModal(modal_title.c_str(), &state.show_note_modal, modal_flags)) {
         const auto& md = state.note_modal_data;
-        std::string player_name = state.note_target_player;
-        std::string clean_name = Win32Utils::CleanPlayerName(player_name);
+        const auto& player_name = md.player_name;
+        const auto identity = ParseReplayPlayerIdentity(md.player_handle);
+        const auto id = identity.account_id.empty() ? std::string_view("-") : identity.account_id;
+        const char* region = identity.account_id.empty()
+            ? (md.region.empty() ? "-" : md.region.c_str())
+            : identity.region;
 
         // Header
         ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "%s:", TR("Player"));
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", clean_name.c_str());
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", player_name.c_str());
+        ImGui::Text("%s: %s", TR("Server"), region);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::Text("%s: %.*s", TR("Account ID"), static_cast<int>(id.size()), id.data());
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -116,7 +123,7 @@ void ModalPlayerNote::Render(AppState& state) {
 
         // 4. Action Buttons
         if (ImGui::Button(TR("Save Note"), ImVec2(100, 28))) {
-            Database::Instance().SetPlayerNote(player_name, state.note_edit_buf);
+            Database::Instance().SetPlayerNote(player_name, state.note_edit_buf, md.player_key);
             state.show_note_modal = false;
             ImGui::CloseCurrentPopup();
         }
@@ -124,13 +131,12 @@ void ModalPlayerNote::Render(AppState& state) {
         ImGui::SameLine();
         if (ImGui::Button(TR("Clear"), ImVec2(75, 28))) {
             memset(state.note_edit_buf, 0, sizeof(state.note_edit_buf));
-            Database::Instance().SetPlayerNote(player_name, "");
+            Database::Instance().SetPlayerNote(player_name, "", md.player_key);
         }
 
         ImGui::SameLine();
         if (ImGui::Button(TR("Find Games"), ImVec2(100, 28))) {
-            strncpy_s(state.games_search_buf, clean_name.c_str(), sizeof(state.games_search_buf) - 1);
-            state.request_tab_switch = 1;
+            state.ShowGamesSearch(player_name, md.player_key);
             state.show_note_modal = false;
             ImGui::CloseCurrentPopup();
         }

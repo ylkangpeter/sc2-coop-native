@@ -1,4 +1,5 @@
 #include "app_state.h"
+#include "replay/player_identity.h"
 #include "i18n/i18n.h"
 #include "db/database.h"
 #include "replay/replay_parser.h"
@@ -248,43 +249,53 @@ void AppState::AutoRepairCorruptedReplaysAsync() {
     ReplayScanner::Instance().StartRepair();
 }
 
-void AppState::OpenPlayerNoteModal(const std::string& player_name) {
+const PlayerInfo& AppState::ReplayAlly(const ReplayRecord& replay) {
+    return ReplayOwnerIsP2(replay.file_path, replay.p1.handle, replay.p2.handle,
+                           HasUserHandle(replay.p2.handle)) ? replay.p1 : replay.p2;
+}
+
+void AppState::ShowGamesSearch(const std::string& label, const std::string& ally_key) {
+    strncpy_s(games_search_buf, label.c_str(), sizeof(games_search_buf) - 1);
+    games_ally_key = ally_key;
+    request_tab_switch = 1;
+}
+
+void AppState::OpenPlayerNoteModal(const std::string& player_name, const std::string& handle,
+                                  const std::string& region) {
     if (player_name.empty()) return;
-    note_target_player = Win32Utils::CleanPlayerName(player_name);
-    std::string existing = Database::Instance().GetPlayerNote(note_target_player);
-    memset(note_edit_buf, 0, sizeof(note_edit_buf));
-    strncpy_s(note_edit_buf, existing.c_str(), sizeof(note_edit_buf) - 1);
-
-    // Populate modal data ONCE on click to ensure silky smooth 144+ FPS modal rendering
+    auto& db = Database::Instance();
+    note_modal_data = {};
+    note_modal_data.player_name = Win32Utils::CleanPlayerName(player_name);
+    note_modal_data.player_key = ReplayPlayerKey(region, player_name, handle);
+    note_modal_data.player_handle = handle;
+    note_modal_data.region = region;
     note_modal_data.valid = true;
-    note_modal_data.player_name = note_target_player;
-    int dummy_total = 0;
-    auto players = Database::Instance().QueryPlayers(note_target_player, "total_games", false, 1, 0, dummy_total);
-    if (!players.empty() && players[0].name == note_target_player) {
-        note_modal_data.total_games = players[0].total_games;
-        note_modal_data.wins = players[0].wins;
-        note_modal_data.losses = players[0].losses;
-        note_modal_data.winrate = players[0].winrate;
-        note_modal_data.median_apm = players[0].median_apm;
-    } else {
-        note_modal_data.total_games = 0;
-        note_modal_data.wins = 0;
-        note_modal_data.losses = 0;
-        note_modal_data.winrate = 0.0;
-        note_modal_data.median_apm = 0;
-    }
 
-    note_modal_data.recent_matches.clear();
-    int rec_dummy = 0;
-    auto recent_replays = Database::Instance().QueryReplays(note_target_player, 4, 0, rec_dummy);
-    for (const auto& r : recent_replays) {
-        NoteModalRecentMatch rm;
-        rm.game_date = r.game_date;
-        rm.map_name = r.map_name;
-        rm.commander = (r.p2.name == note_target_player) ? r.p2.commander : r.p1.commander;
-        rm.difficulty = r.difficulty;
-        rm.result = r.result;
-        note_modal_data.recent_matches.push_back(std::move(rm));
+    int count = 0;
+    const auto players = db.QueryPlayers("", "total_games", false, 1, 0, count, note_modal_data.player_key);
+    std::string note;
+    if (!players.empty()) {
+        const auto& player = players.front();
+        note_modal_data.total_games = player.total_games;
+        note_modal_data.wins = player.wins;
+        note_modal_data.losses = player.losses;
+        note_modal_data.winrate = player.winrate;
+        note_modal_data.median_apm = player.median_apm;
+        note = player.note;
+    } else {
+        note = db.GetPlayerNote(player_name, note_modal_data.player_key);
+    }
+    strncpy_s(note_edit_buf, note.c_str(), sizeof(note_edit_buf) - 1);
+
+    const auto recent_replays = db.QueryReplays("", 4, 0, count, note_modal_data.player_key);
+    for (const auto& replay : recent_replays) {
+        NoteModalRecentMatch match;
+        match.game_date = replay.game_date;
+        match.map_name = replay.map_name;
+        match.commander = ReplayAlly(replay).commander;
+        match.difficulty = replay.difficulty;
+        match.result = replay.result;
+        note_modal_data.recent_matches.push_back(std::move(match));
     }
 
     show_note_modal = true;

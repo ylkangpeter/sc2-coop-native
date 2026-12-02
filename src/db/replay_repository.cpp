@@ -487,7 +487,7 @@ int Database::GetTotalReplayCount() {
 
 std::vector<ReplayRecord> Database::QueryReplays(const std::string& search_query,
                                                   int limit, int offset,
-                                                  int& out_total_count) {
+                                                  int& out_total_count, const std::string& ally_key) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     std::vector<ReplayRecord> results;
     out_total_count = 0;
@@ -504,6 +504,11 @@ std::vector<ReplayRecord> Database::QueryReplays(const std::string& search_query
         }
     }
 
+    if (!ally_key.empty()) {
+        where_clause += terms.empty() ? " WHERE " : " AND ";
+        where_clause += "replay_ally_key(file_path, p1_handle, p2_handle, region, p1_name, p2_name) = ?";
+    }
+
     // 1. Count total matches
     std::string count_sql = "SELECT COUNT(*) FROM replays" + where_clause + ";";
     SqliteStmt count_stmt(m_db, count_sql);
@@ -515,6 +520,7 @@ std::vector<ReplayRecord> Database::QueryReplays(const std::string& search_query
                 count_stmt.BindText(param_idx++, pat);
             }
         }
+        if (!ally_key.empty()) count_stmt.BindText(param_idx, ally_key);
         if (count_stmt.Step() == SQLITE_ROW) {
             out_total_count = count_stmt.ColumnInt(0);
         }
@@ -534,8 +540,9 @@ std::vector<ReplayRecord> Database::QueryReplays(const std::string& search_query
             stmt.BindText(param_idx++, pat);
         }
     }
+    if (!ally_key.empty()) stmt.BindText(param_idx++, ally_key);
     stmt.BindInt(param_idx++, limit);
-    stmt.BindInt(param_idx++, offset);
+    stmt.BindInt(param_idx, offset);
 
     while (stmt.Step() == SQLITE_ROW) {
         ReplayRecord r;

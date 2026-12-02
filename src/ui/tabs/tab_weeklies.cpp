@@ -287,8 +287,7 @@ void TabWeeklies::Render(AppState& state) {
             ImGui::TableSetColumnIndex(11);
             ImGui::PushID(static_cast<int>(i));
             if (ImGui::SmallButton(TR("View Games"))) {
-                strncpy_s(state.games_search_buf, wm.map_name, sizeof(state.games_search_buf) - 1);
-                state.request_tab_switch = 1; // Switch to Games tab
+                state.ShowGamesSearch(wm.map_name);
             }
             ImGui::PopID();
         }

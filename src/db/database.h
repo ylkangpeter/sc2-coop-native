@@ -27,7 +27,9 @@ struct PlayerRecord {
     double top_commander_freq = 0.0;
     std::string note;
     int64_t last_played_mtime = 0;
-    std::vector<std::string> handles;
+    std::string key;
+    std::string handle;
+    std::string region;
 };
 
 struct MapStat {
@@ -184,7 +186,7 @@ public:
     // Query games for Games Tab
     std::vector<ReplayRecord> QueryReplays(const std::string& search_query,
                                           int limit, int offset,
-                                          int& out_total_count);
+                                          int& out_total_count, const std::string& ally_key = {});
 
     // Loads the optional compressed post-game details for an already queried replay.
     bool LoadReplayDetails(ReplayRecord& replay, int64_t* row_id = nullptr);
@@ -199,11 +201,12 @@ public:
                                           const std::string& sort_column,
                                           bool sort_ascending,
                                           int limit, int offset,
-                                          int& out_total_count);
+                                          int& out_total_count, const std::string& player_key = {});
 
     // Player Notes
-    bool SetPlayerNote(const std::string& player_name, const std::string& note);
-    std::string GetPlayerNote(const std::string& player_name);
+    bool SetPlayerNote(const std::string& player_name, const std::string& note,
+                       const std::string& player_key = {});
+    std::string GetPlayerNote(const std::string& player_name, const std::string& player_key = {});
 
     // Chat update
     bool UpdateReplayChat(const std::string& file_path, const std::string& chat_json);

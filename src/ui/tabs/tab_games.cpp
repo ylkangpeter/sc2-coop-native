@@ -21,7 +21,8 @@ namespace sc2 {
 
 int TabGames::s_current_page = 0;
 uint64_t TabGames::s_last_revision = 0;
-std::string TabGames::s_last_search = "";
+std::string TabGames::s_last_search;
+std::string TabGames::s_last_ally_key;
 int TabGames::s_last_page = -1;
 int TabGames::s_cached_total_records = 0;
 std::vector<ReplayRecord> TabGames::s_cached_replays;
@@ -61,12 +62,13 @@ void TabGames::Render(AppState& state) {
                              search_hint,
                              state.games_search_buf, sizeof(state.games_search_buf));
     if (search_changed) {
-        s_current_page = 0; // reset to first page on search
+        state.games_ally_key.clear();
     }
 
     ImGui::SameLine();
     if (ImGui::Button(TR("Clear"), ImVec2(clear_w, 0))) {
         state.games_search_buf[0] = '\0';
+        state.games_ally_key.clear();
         s_current_page = 0;
     }
 
@@ -81,13 +83,21 @@ void TabGames::Render(AppState& state) {
 
     // 2. Fetch Data from Database (cached via unified revision)
     uint64_t current_rev = Database::Instance().GetRevision();
-    std::string current_search = state.games_search_buf;
-    if (s_last_revision != current_rev || current_search != s_last_search || s_current_page != s_last_page) {
-        int offset = s_current_page * kPageSize;
-        s_cached_replays = Database::Instance().QueryReplays(current_search, kPageSize, offset, s_cached_total_records);
+    const auto& ally_key = state.games_ally_key;
+    const std::string search = ally_key.empty() ? state.games_search_buf : "";
+    const bool filter_changed = search != s_last_search || ally_key != s_last_ally_key;
+    if (filter_changed) s_current_page = 0;
+
+    const auto load_page = [&] {
+        const int offset = s_current_page * kPageSize;
+        s_cached_replays = Database::Instance().QueryReplays(search, kPageSize, offset, s_cached_total_records, ally_key);
         for (auto& replay : s_cached_replays) LoadHistoryLevels(replay, Database::Instance());
-        s_last_search = current_search;
         s_last_page = s_current_page;
+    };
+    if (s_last_revision != current_rev || filter_changed || s_current_page != s_last_page) {
+        load_page();
+        s_last_search = search;
+        s_last_ally_key = ally_key;
         s_last_revision = current_rev;
     }
 
@@ -95,12 +105,7 @@ void TabGames::Render(AppState& state) {
     int total_pages = (total_records > 0) ? ((total_records + kPageSize - 1) / kPageSize) : 1;
     if (s_current_page >= total_pages) {
         s_current_page = total_pages - 1;
-        if (s_current_page != s_last_page) {
-            int offset = s_current_page * kPageSize;
-            s_cached_replays = Database::Instance().QueryReplays(current_search, kPageSize, offset, s_cached_total_records);
-            for (auto& replay : s_cached_replays) LoadHistoryLevels(replay, Database::Instance());
-            s_last_page = s_current_page;
-        }
+        if (s_current_page != s_last_page) load_page();
     }
     if (s_current_page < 0) s_current_page = 0;
 
@@ -316,8 +321,8 @@ void TabGames::Render(AppState& state) {
             }
             ImGui::SameLine();
             if (ImGui::SmallButton(TR("Notes"))) {
-                std::string ally_name = p1_is_me ? r.p2.name : r.p1.name;
-                state.OpenPlayerNoteModal(ally_name);
+                const auto& ally = state.ReplayAlly(r);
+                state.OpenPlayerNoteModal(ally.name, ally.handle, r.region);
             }
             ImGui::SameLine();
             if (ImGui::SmallButton(TR("File"))) {

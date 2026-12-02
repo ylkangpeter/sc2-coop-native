@@ -90,7 +90,10 @@ int main() {
     toast.Init(hInstance);
     std::cout << "[OK] AllyToastWindow initialized.\n";
 
-    toast.ShowAllyInfo("AllyPro", 5.0f);
+    auto ally_replay = r1;
+    ally_replay.p2.name = "AllyPro";
+    ally_replay.p2.handle = "5-S2-1-567890";
+    toast.ShowAllyInfo(ally_replay, 5.0f);
     assert(toast.IsActive());
     std::cout << "[OK] AllyToastWindow::ShowAllyInfo active.\n";
 
