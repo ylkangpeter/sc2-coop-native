@@ -48,19 +48,22 @@ void FrameRenderer::RenderFrame() {
     ImGui::Begin("MainWindow", nullptr, window_flags);
     ImGui::PopStyleVar(3);
 
-    // Header Navigation Bar
+    // Keep the title and status on the same baseline as the navigation buttons.
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2(ImGui::GetStyle().FramePadding.x, ImGui::GetFontSize() * 0.375f));
+    ImGui::AlignTextToFramePadding();
     ImGui::TextColored(ImVec4(0.0f, 0.75f, 1.0f, 1.0f), "SC2 CO-OP NATIVE");
     ImGui::SameLine();
     ImGui::TextDisabled("v1.0.31");
     ImGui::SameLine(0, 16.0f);
 
     // Tab Buttons
-    auto TabBtn = [&](const char* label, int tab_idx, float width = 0.0f) {
+    auto TabBtn = [&](const char* label, int tab_idx) {
         bool is_active = (state.active_tab == tab_idx);
         if (is_active) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.45f, 0.85f, 1.0f));
         }
-        if (ImGui::Button(label, ImVec2(width, 28))) {
+        if (ImGui::Button(label)) {
             state.active_tab = tab_idx;
         }
         if (is_active) {
@@ -68,15 +71,15 @@ void FrameRenderer::RenderFrame() {
         }
     };
 
-    TabBtn(TR("Games"), 1, 0.0f);
+    TabBtn(TR("Games"), 1);
     ImGui::SameLine();
-    TabBtn(TR("Players"), 2, 0.0f);
+    TabBtn(TR("Players"), 2);
     ImGui::SameLine();
-    TabBtn(TR("Weeklies"), 3, 0.0f);
+    TabBtn(TR("Weeklies"), 3);
     ImGui::SameLine();
-    TabBtn(TR("Statistics"), 4, 0.0f);
+    TabBtn(TR("Statistics"), 4);
     ImGui::SameLine();
-    TabBtn(TR("Settings"), 0, 0.0f);
+    TabBtn(TR("Settings"), 0);
 
     // Separator between navigation tabs and action floating HUD toggle
     ImGui::SameLine(0, 14.0f);
@@ -101,7 +104,7 @@ void FrameRenderer::RenderFrame() {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
 
     std::string sum_btn_label = std::string(overlay_active ? "◆ " : "◇ ") + TR("Summary Overlay") + " [" + HotkeyManager::FormatHotkey(state.hotkey_summary_mod, state.hotkey_summary_vk) + "]";
-    if (ImGui::Button(sum_btn_label.c_str(), ImVec2(0.0f, 28))) {
+    if (ImGui::Button(sum_btn_label.c_str())) {
         SummaryOverlay::Instance().Toggle();
     }
     if (ImGui::IsItemHovered()) {
@@ -141,11 +144,14 @@ void FrameRenderer::RenderFrame() {
     } else {
         ImGui::SetCursorPosX(target_x);
     }
+    ImGui::AlignTextToFramePadding();
     if (scanning) ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s", status);
     else ImGui::TextDisabled("%s", status);
     if (scanning && ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s", retry ? TR("Replay retry help") : TR("Import resume help"));
     }
+
+    ImGui::PopStyleVar();
 
     ImGui::Spacing();
     ImGui::Separator();

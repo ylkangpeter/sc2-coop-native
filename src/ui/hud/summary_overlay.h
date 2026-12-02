@@ -70,10 +70,6 @@ private:
     int m_browse_index = 0;
     std::vector<ReplayRecord> m_cached_recent;
 
-    int m_overlay_w = 1000;
-    int m_overlay_h = 1080;
-
-    HFONT m_hFontRotated = nullptr;
     std::wstring m_font_path;
     std::string m_dump_path;
 };

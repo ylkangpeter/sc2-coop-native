@@ -33,31 +33,47 @@ void DrawSummaryChart(HDC hdc, const SummaryOverlayFonts& fonts,
                       const std::vector<float>& times1, const std::vector<float>& vals1,
                       const std::vector<float>& times2, const std::vector<float>& vals2,
                       COLORREF color1, COLORREF color2) {
-    // Plot drawing region inside chart
-    int px = cx + 55;
-    int py = cy + 28;
-    int pw = cw - 70;
-    int ph = ch - 58;
+    const float max_time = std::max(60.0f, duration_seconds > 0 ? duration_seconds : 900.0f);
+    const std::wstring last_label = FormatChartSeconds(max_time);
+    SelectObject(hdc, fonts.hFontAxis);
+    TEXTMETRICW axis_font{};
+    GetTextMetricsW(hdc, &axis_font);
+    SIZE label_size{};
+    GetTextExtentPoint32W(hdc, last_label.c_str(), static_cast<int>(last_label.size()), &label_size);
+
+    SelectObject(hdc, fonts.hFontChartTitle);
+    TEXTMETRICW title_font{};
+    GetTextMetricsW(hdc, &title_font);
+    const int gap = std::max(4L, axis_font.tmHeight / 4);
+    const int half_axis_height = (axis_font.tmHeight + 1) / 2;
+    const int angled_width = static_cast<int>(std::ceil(label_size.cx * 0.7071));
+    const int angled_height = static_cast<int>(std::ceil(axis_font.tmHeight * 0.7071));
+    const int label_width = fonts.hFontRotated ? angled_width + angled_height : label_size.cx;
+    const int label_height = fonts.hFontRotated ? angled_width + angled_height : axis_font.tmHeight;
+
+    int px = cx + std::max(55, (label_width + 1) / 2);
+    const int right = cx + cw - std::max(15, (label_width + 1) / 2);
+    int pw = right - px;
+    const int py = cy + title_font.tmHeight + half_axis_height + gap;
+    const int ph = cy + ch - py - label_height - 2 * gap;
+    if (pw <= 0 || ph <= 0) return;
 
     auto draw_title = [&] {
         SelectObject(hdc, fonts.hFontChartTitle);
         SetTextColor(hdc, RGB(225, 230, 240));
-        RECT rcTitle = {px, cy, px + pw, cy + 24};
-        DrawTextW(hdc, title.c_str(), -1, &rcTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        RECT title_rect = {px, cy, right, cy + title_font.tmHeight};
+        DrawTextW(hdc, title.c_str(), -1, &title_rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     };
 
     if ((times1.empty() || vals1.empty()) && (times2.empty() || vals2.empty())) {
         draw_title();
         SelectObject(hdc, fonts.hFontAxis);
         SetTextColor(hdc, RGB(170, 170, 170));
-        RECT empty = {px, py, px + pw, py + ph};
+        RECT empty = {px, py, right, py + ph};
         const std::wstring message = Win32Utils::Utf8ToWide(TR("No data"));
         DrawTextW(hdc, message.c_str(), -1, &empty, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
-
-    float max_time = duration_seconds > 0 ? duration_seconds : 900.0f;
-    if (max_time < 60.0f) max_time = 60.0f;
 
     float max_val = 10.0f;
     auto measure = [&](const std::vector<float>& times, const std::vector<float>& values) {
@@ -69,9 +85,7 @@ void DrawSummaryChart(HDC hdc, const SummaryOverlayFonts& fonts,
     measure(times2, vals2);
 
     SelectObject(hdc, fonts.hFontAxis);
-    TEXTMETRICW axis_font{};
-    GetTextMetricsW(hdc, &axis_font);
-    const int y_intervals = std::clamp(ph / std::max(1L, axis_font.tmHeight + 4), 2L, 6L);
+    const int y_intervals = std::clamp(ph / std::max(1L, axis_font.tmHeight + gap), 2L, 6L);
     const float min_step = std::max(1.0f, max_val / y_intervals);
     const float magnitude = std::pow(10.0f, std::floor(std::log10(min_step)));
     float y_step = 10.0f * magnitude;
@@ -87,9 +101,9 @@ void DrawSummaryChart(HDC hdc, const SummaryOverlayFonts& fonts,
     const std::wstring max_label = FormatChartValue(max_val);
     SIZE max_label_size{};
     GetTextExtentPoint32W(hdc, max_label.c_str(), static_cast<int>(max_label.size()), &max_label_size);
-    px = cx + std::max(55L, max_label_size.cx + 12);
-    pw = cx + cw - 15 - px;
-    if (pw <= 0 || ph <= 0) return;
+    px = std::max(px, cx + (int)max_label_size.cx + 3 * gap);
+    pw = right - px;
+    if (pw <= 0) return;
     draw_title();
     SelectObject(hdc, fonts.hFontAxis);
 
@@ -106,17 +120,11 @@ void DrawSummaryChart(HDC hdc, const SummaryOverlayFonts& fonts,
         LineTo(hdc, px + pw, ly);
 
         std::wstring lbl = FormatChartValue(cur_val);
-        const int half_label_height = (axis_font.tmHeight + 1) / 2;
-        RECT rcLbl = {cx + 2, ly - half_label_height, px - 6, ly + half_label_height};
+        RECT rcLbl = {cx + gap, ly - half_axis_height, px - gap, ly + half_axis_height};
         DrawTextW(hdc, lbl.c_str(), -1, &rcLbl, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     }
 
-    const std::wstring last_label = FormatChartSeconds(max_time);
-    SIZE label_size{};
-    GetTextExtentPoint32W(hdc, last_label.c_str(), static_cast<int>(last_label.size()), &label_size);
-    const int label_spacing = fonts.hFontRotated
-        ? std::max(24L, axis_font.tmHeight * 2)
-        : std::max(24L, label_size.cx + 8);
+    const int label_spacing = std::max(24, label_width + gap);
     const int time_intervals = std::max(1, pw / label_spacing);
     const float time_step = std::ceil(max_time / time_intervals / 10.0f) * 10.0f;
 
@@ -132,11 +140,12 @@ void DrawSummaryChart(HDC hdc, const SummaryOverlayFonts& fonts,
         if (fonts.hFontRotated) {
             SelectObject(hdc, fonts.hFontRotated);
             SetTextColor(hdc, RGB(170, 170, 170));
-            TextOutW(hdc, lx - 8, py + ph + 24, t_lbl.c_str(), (int)t_lbl.length());
+            TextOutW(hdc, lx - label_width / 2, py + ph + gap + angled_width, t_lbl.c_str(), (int)t_lbl.length());
         } else {
             SelectObject(hdc, fonts.hFontAxis);
             SetTextColor(hdc, RGB(170, 170, 170));
-            RECT rcTLbl = { lx - label_spacing / 2, py + ph + 4, lx + label_spacing / 2, py + ph + 4 + axis_font.tmHeight };
+            const int label_top = py + ph + gap;
+            RECT rcTLbl = {lx - label_spacing / 2, label_top, lx + label_spacing / 2, label_top + label_height};
             DrawTextW(hdc, t_lbl.c_str(), -1, &rcTLbl, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
     }

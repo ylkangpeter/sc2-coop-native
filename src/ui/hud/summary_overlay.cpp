@@ -1,21 +1,16 @@
 #include "summary_overlay.h"
-#include "summary_overlay_types.h"
 #include "summary_overlay_render.h"
 #include "../../db/database.h"
 #include "../../app_state.h"
 #include "../../utils/win32_utils.h"
 #include "../../utils/diagnostics.h"
-#include "../../data/sc2_constants.h"
 #include "../../replay/replay_summary_cache.h"
 #include "../../i18n/i18n.h"
 #include "../../utils/hotkey_manager.h"
-#include <stb/stb_image.h>
 
 #include <algorithm>
 #include <filesystem>
-#include <sstream>
 #include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <cmath>
 
@@ -25,6 +20,18 @@ static constexpr UINT WM_REFRESH_OVERLAY_TOPMOST = WM_APP + 1;
 
 static inline std::wstring ToWide(const std::string& str) {
     return Win32Utils::Utf8ToWide(str);
+}
+
+static RECT GetSummaryOverlayRect() {
+    const HWND game = Win32Utils::FindStarCraftIIWindow();
+    const HMONITOR monitor = MonitorFromWindow(game, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info = {sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    RECT bounds = info.rcMonitor;
+    // Keep the overlay docked to the right and no wider than it is tall.
+    const LONG height = bounds.bottom - bounds.top;
+    bounds.left = std::max(bounds.left, bounds.right - height);
+    return bounds;
 }
 
 LRESULT CALLBACK SummaryOverlay::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -79,40 +86,18 @@ void SummaryOverlay::Init(HINSTANCE hInstance) {
     };
     RegisterClassExW(&wc);
 
-    HWND sc2_hwnd = Win32Utils::FindStarCraftIIWindow();
-    HMONITOR hMon = MonitorFromWindow(sc2_hwnd ? sc2_hwnd : GetDesktopWindow(), MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi = { sizeof(mi) };
-    GetMonitorInfoW(hMon, &mi);
-    int mon_w = mi.rcMonitor.right - mi.rcMonitor.left;
-    int mon_h = mi.rcMonitor.bottom - mi.rcMonitor.top;
-
-    m_overlay_h = mon_h;
-    m_overlay_w = (int)(mon_h * 1.0f); // 100vh width, matching original CSS
-    if (m_overlay_w > mon_w) m_overlay_w = mon_w;
-
+    const RECT bounds = GetSummaryOverlayRect();
     m_hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         wc.lpszClassName,
         L"SC2 Match Summary Overlay",
         WS_POPUP,
-        mi.rcMonitor.left + mon_w, mi.rcMonitor.top, m_overlay_w, m_overlay_h,
+        bounds.right, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
         nullptr, nullptr, hInstance, nullptr
     );
     if (!m_hwnd) {
         LogDiagnostic("summary", "CreateWindowEx failed; error=" + std::to_string(GetLastError()));
     }
-
-    // Create 45-degree rotated font for chart X-axis labels
-    LOGFONTW lf = {};
-    lf.lfHeight = -(int)(m_overlay_h * 0.013f);
-    if (lf.lfHeight > -11) lf.lfHeight = -11;
-    lf.lfWeight = FW_NORMAL;
-    lf.lfEscapement = 450; // 45 degrees counterclockwise
-    lf.lfOrientation = 450;
-    lf.lfCharSet = DEFAULT_CHARSET;
-    lf.lfQuality = CLEARTYPE_QUALITY;
-    wcscpy_s(lf.lfFaceName, L"Eurostile");
-    m_hFontRotated = CreateFontIndirectW(&lf);
 }
 
 void SummaryOverlay::Shutdown() {
@@ -124,10 +109,6 @@ void SummaryOverlay::Shutdown() {
         m_font_path.clear();
     }
     RemoveFontResourceExW(L"assets\\Eurostile-Reg.otf", FR_PRIVATE, nullptr);
-    if (m_hFontRotated) {
-        DeleteObject(m_hFontRotated);
-        m_hFontRotated = nullptr;
-    }
     if (m_hwnd) {
         DestroyWindow(m_hwnd);
         m_hwnd = nullptr;
@@ -385,18 +366,9 @@ void SummaryOverlay::Update(float delta_time) {
 
 void SummaryOverlay::UpdatePosition(bool force_show) {
     if (!m_hwnd) return;
-    HWND sc2_hwnd = Win32Utils::FindStarCraftIIWindow();
-    HMONITOR hMon = MonitorFromWindow(sc2_hwnd ? sc2_hwnd : GetDesktopWindow(), MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi = { sizeof(mi) };
-    GetMonitorInfoW(hMon, &mi);
-    int mon_x = mi.rcMonitor.left;
-    int mon_y = mi.rcMonitor.top;
-    int mon_w = mi.rcMonitor.right - mi.rcMonitor.left;
-    int mon_h = mi.rcMonitor.bottom - mi.rcMonitor.top;
-
-    m_overlay_h = mon_h;
-    m_overlay_w = (int)(mon_h * 1.0f);
-    if (m_overlay_w > mon_w) m_overlay_w = mon_w;
+    const RECT bounds = GetSummaryOverlayRect();
+    const int width = bounds.right - bounds.left;
+    const int height = bounds.bottom - bounds.top;
 
     // Cubic ease-out when sliding in, cubic ease-in when sliding out
     float progress = m_anim_t;
@@ -410,11 +382,11 @@ void SummaryOverlay::UpdatePosition(bool force_show) {
         ease_factor = std::pow(progress, 2.0f);
     }
 
-    int cur_x = mon_x + mon_w - (int)(m_overlay_w * ease_factor);
-    int cur_y = mon_y;
+    int cur_x = bounds.right - (int)(width * ease_factor);
+    int cur_y = bounds.top;
     UINT flags = SWP_NOACTIVATE | SWP_NOZORDER;
     if (force_show) flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-    SetWindowPos(m_hwnd, HWND_TOPMOST, cur_x, cur_y, m_overlay_w, m_overlay_h, flags);
+    SetWindowPos(m_hwnd, HWND_TOPMOST, cur_x, cur_y, width, height, flags);
 }
 
 void SummaryOverlay::StartForegroundWatch() {
@@ -466,21 +438,9 @@ void SummaryOverlay::EnsureTopmost(bool force) {
 void SummaryOverlay::Render() {
     if (!m_hwnd) return;
 
-    HWND sc2_hwnd = Win32Utils::FindStarCraftIIWindow();
-    HMONITOR hMon = MonitorFromWindow(sc2_hwnd ? sc2_hwnd : GetDesktopWindow(), MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi = { sizeof(mi) };
-    GetMonitorInfoW(hMon, &mi);
-    int mon_x = mi.rcMonitor.left;
-    int mon_y = mi.rcMonitor.top;
-    int mon_w = mi.rcMonitor.right - mi.rcMonitor.left;
-    int mon_h = mi.rcMonitor.bottom - mi.rcMonitor.top;
-
-    m_overlay_h = mon_h;
-    m_overlay_w = (int)(mon_h * 1.0f);
-    if (m_overlay_w > mon_w) m_overlay_w = mon_w;
-
-    const int width = m_overlay_w;
-    const int height = m_overlay_h;
+    const RECT bounds = GetSummaryOverlayRect();
+    const int width = bounds.right - bounds.left;
+    const int height = bounds.bottom - bounds.top;
 
     HDC hdcScreen = GetDC(nullptr);
     if (!hdcScreen) return;
@@ -535,52 +495,37 @@ void SummaryOverlay::Render() {
 
     SetBkMode(hdcMem, TRANSPARENT);
 
-    // Dynamic font sizes matching original CSS vh units (Eurostile / Microsoft YaHei)
-    bool is_zh = (AppState::Instance().language == 0 || AppState::Instance().language_code == "zh_CN");
-    const wchar_t* kFontFamily = is_zh ? L"Microsoft YaHei" : L"Eurostile";
+    const bool show_charts = AppState::Instance().hud_show_charts;
+    const bool is_zh = (AppState::Instance().language == 0 || AppState::Instance().language_code == "zh_CN");
+    const wchar_t* font_family = is_zh ? L"Microsoft YaHei" : L"Eurostile";
+    auto create_font = [&](float fraction, int weight, int angle = 0) {
+        return CreateFontW(std::max(1, (int)(height * fraction)), 0, angle, angle, weight, FALSE, FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, font_family);
+    };
     SummaryOverlayFonts fonts;
-    fonts.hFontTitle = CreateFontW((int)(height * 0.026f), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                   CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontPlayerName = CreateFontW((int)(height * 0.025f), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontTimestamp = CreateFontW((int)(height * 0.0145f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                       CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontPrestige = CreateFontW((int)(height * 0.016f), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontMap = CreateFontW((int)(height * 0.017f), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                 CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontMastery = CreateFontW((int)(height * 0.015f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontUnit = CreateFontW((int)(height * 0.016f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontUnitBold = CreateFontW((int)(height * 0.016f), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontChartTitle = CreateFontW((int)(height * 0.018f), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontAxis = CreateFontW((int)(height * 0.013f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, kFontFamily);
-    fonts.hFontRotated = m_hFontRotated;
+    fonts.hFontTitle = create_font(0.026f, FW_BOLD);
+    fonts.hFontPlayerName = create_font(0.025f, FW_BOLD);
+    fonts.hFontTimestamp = create_font(0.0145f, FW_NORMAL);
+    fonts.hFontMap = create_font(0.017f, FW_SEMIBOLD);
 
     const auto& r = m_current_record;
+    const int margin = std::max(8, std::min(width, height) * 15 / 1000);
+    const int content_width = width - 2 * margin;
+    const int chart_w = show_charts ? (content_width - margin) * 42 / 100 : 0;
+    const int rx = margin + (show_charts ? chart_w + margin : 0);
+    const int rw = width - margin - rx;
 
     // 2. Render Left Column (4 Line Charts)
-    if (AppState::Instance().hud_show_charts) {
+    if (show_charts) {
+        fonts.hFontChartTitle = create_font(0.018f, FW_BOLD);
+        fonts.hFontAxis = create_font(0.013f, FW_NORMAL);
+        fonts.hFontRotated = create_font(0.013f, FW_NORMAL, 450);
         const auto& s1 = r.p1_series;
         const auto& s2 = r.p2_series;
-        int chart_w = (int)(height * 0.38f);
-        int chart_h = (int)((height - height * 0.10f) / 4);
-        int chart_x = width - (int)(height * 0.88f);
-        int top_margin = (int)(height * 0.045f);
+        const int chart_x = margin;
+        const int top_margin = margin;
+        const int chart_h = (height - 2 * margin) / 4;
 
         float dur = (float)r.duration_seconds;
         DrawSummaryChart(hdcMem, fonts, chart_x, top_margin, chart_w, chart_h, ToWide(TR("Army value")),
@@ -593,101 +538,16 @@ void SummaryOverlay::Render() {
                          dur, s1.time_stamps, s1.collection_rate, s2.time_stamps, s2.collection_rate, RGB(0, 128, 248), RGB(0, 213, 50));
     }
 
-    // 3. Render Right Column (Top Banner & Sections)
-    int rw = (int)(height * 0.48f);
-    int rx = width - rw - (int)(height * 0.015f);
-
+    // 3. Render the banner and cards
     DrawSummaryBanner(hdcMem, pixels, width, height, fonts, r, rx, rw, m_is_best_time, m_show_session, m_session_wins, m_session_games, m_random_commander, m_random_prestige);
 
-    int bar_y = (int)(height * 0.076f);
-    int bar_h = (int)(height * 0.040f);
-    int sub_y = bar_y + bar_h + (int)(height * 0.008f);
+    const int sub_y = (int)(height * 0.076f) + (int)(height * 0.040f) + (int)(height * 0.008f);
+    const int cards_top = sub_y + SummaryHeaderHeight(height, m_is_best_time);
+    const int footer_height = m_show_session || !m_random_commander.empty() ? SummaryFooterLineHeight(height) * 2 : 0;
+    const int cards_bottom = height - footer_height - margin;
+    DrawSummaryCards(hdcMem, r, rx, rw, cards_top, cards_bottom, height, font_family);
 
-    int p1_kills = r.p1.kills;
-    int p2_kills = r.p2.kills;
-    if (p1_kills <= 0 && p2_kills <= 0) {
-        for (const auto& u : r.p1.units) p1_kills += u.kills;
-        for (const auto& u : r.p2.units) p2_kills += u.kills;
-    }
-    int total_kills = p1_kills + p2_kills;
-
-    // Card geometry is expressed in 1080p logical pixels. At higher
-    // resolutions use matching logical fonts so adjacent rows do not overlap.
-    SummaryOverlayFonts card_fonts = fonts;
-    std::vector<HFONT> card_font_copies;
-    if (height > 1080) {
-        auto logical_font = [&](HFONT original) {
-            LOGFONTW lf{};
-            if (!original || !GetObjectW(original, sizeof(lf), &lf)) return original;
-            lf.lfHeight = MulDiv(lf.lfHeight, 1080, height);
-            HFONT copy = CreateFontIndirectW(&lf);
-            if (copy) card_font_copies.push_back(copy);
-            return copy ? copy : original;
-        };
-        card_fonts.hFontPlayerName = logical_font(fonts.hFontPlayerName);
-        card_fonts.hFontPrestige = logical_font(fonts.hFontPrestige);
-        card_fonts.hFontTimestamp = logical_font(fonts.hFontTimestamp);
-        card_fonts.hFontMastery = logical_font(fonts.hFontMastery);
-        card_fonts.hFontUnit = logical_font(fonts.hFontUnit);
-        card_fonts.hFontUnitBold = logical_font(fonts.hFontUnitBold);
-    }
-    auto section_height = [&](const PlayerInfo& player) {
-        int badge_rows = 0, x = 0;
-        SelectObject(hdcMem, card_fonts.hFontUnitBold);
-        const int badge_h = 32;
-        for (const auto& item : player.contributions) {
-            std::wstring label;
-            if (item.count > 0) label = L" +" + std::to_wstring(item.count);
-            SIZE extent{};
-            if (!label.empty()) GetTextExtentPoint32W(hdcMem, label.c_str(), (int)label.size(), &extent);
-            int w = std::min(rw, 34 + (label.empty() ? 0 : (int)extent.cx + 8)) + 4;
-            if (!badge_rows || x + w - 4 > rw) { ++badge_rows; x = 0; }
-            x += w;
-        }
-        bool mastery = kCommanderMasteries.find(player.commander) != kCommanderMasteries.end() &&
-            std::any_of(player.masteries.begin(), player.masteries.end(), [](int n) { return n > 0; });
-        int rows = std::min(5, (int)std::count_if(player.units.begin(), player.units.end(), [](const UnitStat& u) { return u.kills > 0; }));
-        return 52 + (badge_rows ? badge_rows * (badge_h + 4) + 2 : 0) + (mastery ? 114 : 0) + 20 + rows * 22 + 8;
-    };
-    int p1_y = sub_y + SummaryHeaderHeight(height, m_is_best_time);
-    int p2_y = p1_y + section_height(r.p1);
-    int amon_y = p2_y + section_height(r.p2);
-
-    // Fit all three cards into the available height, including unusually long
-    // contribution lists. Keep the banner and session footer at their size.
-    const int amon_rows = std::min(5, (int)std::count_if(r.amon_units.begin(), r.amon_units.end(),
-        [](const UnitStat& u) { return u.kills > 0; }));
-    const int content_bottom = amon_y + 52 + (amon_rows ? 20 + amon_rows * 22 : 0);
-    const int available_bottom = height - ((m_show_session || !m_random_commander.empty()) ? 35 : 8);
-    const int content_height = std::max(1, content_bottom - p1_y);
-    const int available_height = std::max(1, available_bottom - p1_y);
-    const int card_scale = std::max(1, std::min(1000, 1000 * available_height / content_height));
-    const int card_dc = SaveDC(hdcMem);
-    if (card_dc && card_scale != 1000) {
-        SetMapMode(hdcMem, MM_ANISOTROPIC);
-        SetWindowExtEx(hdcMem, 1000, 1000, nullptr);
-        SetViewportExtEx(hdcMem, card_scale, card_scale, nullptr);
-        SetWindowOrgEx(hdcMem, rx, p1_y, nullptr);
-        SetViewportOrgEx(hdcMem, rx, p1_y, nullptr);
-    }
-
-    // Draw P1 (Blue #0080F8)
-    DrawSummarySection(hdcMem, card_fonts, rx, rw, std::min(height, 1080), total_kills,
-                       p1_y, r.p1.commander, r.p1.name, r.p1.prestige, r.p1.prestige_name,
-                       r.p1.masteries, r.p1.units, r.p1.contributions, p1_kills, RGB(0, 128, 248), false, "");
-
-    // Draw P2 (Green #00D532)
-    DrawSummarySection(hdcMem, card_fonts, rx, rw, std::min(height, 1080), total_kills,
-                       p2_y, r.p2.commander, r.p2.name, r.p2.prestige, r.p2.prestige_name,
-                       r.p2.masteries, r.p2.units, r.p2.contributions, p2_kills, RGB(0, 213, 50), false, "");
-
-    // Draw Amon (Red #FF3333)
-    DrawSummarySection(hdcMem, card_fonts, rx, rw, std::min(height, 1080), total_kills,
-                       amon_y, "", "", 0, "",
-                       {}, r.amon_units, {}, 0, RGB(255, 51, 51), true, r.enemy_comp);
-    if (card_dc) RestoreDC(hdcMem, card_dc);
-    for (HFONT font : card_font_copies) DeleteObject(font);
-
+    GdiFlush();
     // 4. Alpha Post-Processing Pass
     for (int i = 0; i < width * height; ++i) {
         uint32_t px = pixels[i];
@@ -720,8 +580,8 @@ void SummaryOverlay::Render() {
     float ease_factor = (m_anim_state == OverlayAnimState::SlidingIn || m_anim_state == OverlayAnimState::Visible)
                             ? (1.0f - std::pow(1.0f - progress, 3.0f))
                             : std::pow(progress, 2.0f);
-    int cur_x = mon_x + mon_w - (int)(m_overlay_w * ease_factor);
-    int cur_y = mon_y;
+    int cur_x = bounds.right - (int)(width * ease_factor);
+    int cur_y = bounds.top;
 
     POINT ptZero = { 0, 0 };
     POINT ptDst = { cur_x, cur_y };
@@ -739,13 +599,10 @@ void SummaryOverlay::Render() {
     DeleteObject(fonts.hFontTitle);
     DeleteObject(fonts.hFontPlayerName);
     DeleteObject(fonts.hFontTimestamp);
-    DeleteObject(fonts.hFontPrestige);
     DeleteObject(fonts.hFontMap);
-    DeleteObject(fonts.hFontMastery);
-    DeleteObject(fonts.hFontUnit);
-    DeleteObject(fonts.hFontUnitBold);
     DeleteObject(fonts.hFontChartTitle);
     DeleteObject(fonts.hFontAxis);
+    DeleteObject(fonts.hFontRotated);
 
     SelectObject(hdcMem, hOldBmp);
     DeleteObject(hBitmap);

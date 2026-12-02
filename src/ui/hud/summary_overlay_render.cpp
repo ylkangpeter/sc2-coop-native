@@ -318,9 +318,10 @@ void DrawSummaryBanner(HDC hdc, uint32_t* pixels, int width, int height,
         GetTextExtentPoint32W(hdc, apm.c_str(), (int)apm.size(), &szApm);
         return std::max((int)(szCmd.cx + szLvl.cx), (int)szApm.cx) + 8;
     };
-    int max_side = (int)(rw * 0.32f);
-    int side_w_left = std::clamp(measure_player(r.p1), 70, max_side);
-    int side_w_right = std::clamp(measure_player(r.p2), 70, max_side);
+    const int max_side = (int)(rw * 0.32f);
+    const int min_side = std::min(70, max_side);
+    int side_w_left = std::clamp(measure_player(r.p1), min_side, max_side);
+    int side_w_right = std::clamp(measure_player(r.p2), min_side, max_side);
 
     auto draw_player = [&](const PlayerInfo& player, int x, int side_w, bool right) {
         const UINT flags = (right ? DT_RIGHT : DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
@@ -436,32 +437,135 @@ void DrawSummaryBanner(HDC hdc, uint32_t* pixels, int width, int height,
         SelectObject(hdc, fonts.hFontTimestamp);
         SetTextColor(hdc, RGB(190, 190, 190));
         std::wstring session = ToWide(TR("Session")) + L": " + std::to_wstring(session_wins) + L" " + ToWide(TR("wins")) + L" / " + std::to_wstring(session_games) + L" " + ToWide(TR("games"));
-        RECT rcSession = {rx, height - 30, rx + rw, height - 15};
+        const int line_height = SummaryFooterLineHeight(height);
+        RECT rcSession = {rx, height - 2 * line_height, rx + rw, height - line_height};
         if (show_session) DrawTextW(hdc, session.c_str(), -1, &rcSession, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         if (!random_commander.empty()) {
             std::wstring random = ToWide(TR("Randomized commander")) + L": " + ToWide(TR(random_commander.c_str()));
             if (!random_prestige.empty()) random += L" (" + ToWide(TR(random_prestige.c_str())) + L")";
-            RECT rcRandom = {rx, height - 15, rx + rw, height};
+            RECT rcRandom = {rx, height - line_height, rx + rw, height};
             DrawTextW(hdc, random.c_str(), -1, &rcRandom, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
     }
 }
 
-void DrawSummarySection(HDC hdc, const SummaryOverlayFonts& fonts,
-                        int rx, int rw, int height, int total_kills,
+namespace {
+
+struct ContributionBadge {
+    std::vector<uint32_t> icon;
+    int icon_w = 0;
+    int icon_h = 0;
+    std::wstring label;
+    COLORREF text_color = 0;
+    RECT bounds{};
+};
+
+struct SummarySectionLayout {
+    std::vector<ContributionBadge> badges;
+    bool show_masteries = false;
+    int unit_rows = 0;
+    int masteries_top = 0;
+    int units_top = 0;
+    int height = 0;
+};
+
+std::vector<ContributionBadge> PrepareBadges(const std::vector<Contribution>& contributions, COLORREF theme_col) {
+    std::vector<ContributionBadge> badges;
+    badges.reserve(contributions.size());
+    for (const auto& contribution : contributions) {
+        ContributionBadge& badge = badges.emplace_back();
+        const bool has_icon = LoadContributionIcon(contribution.icon, badge.icon, badge.icon_w, badge.icon_h);
+        std::wstring label = has_icon ? L"" : ToWide(TR(contribution.icon.c_str()));
+        COLORREF text_color = RGB(245, 245, 245);
+        if (contribution.count > 0) {
+            const bool plain = contribution.icon == "hfts" || contribution.icon == "tus" ||
+                               contribution.icon == "propagators" || contribution.icon == "voidrifts" ||
+                               contribution.icon == "turkey" || contribution.icon == "voidreanimators" ||
+                               contribution.icon == "deadofnight" || contribution.icon == "minesweeper" ||
+                               contribution.icon == "missilecommand";
+            if (contribution.icon == "killbots") {
+                label += L" -" + std::to_wstring(contribution.count);
+                text_color = RGB(255, 60, 60);
+            } else if (plain) {
+                label += L" " + std::to_wstring(contribution.count);
+                text_color = RGB(240, 240, 240);
+            } else {
+                label += L" +" + std::to_wstring(contribution.count);
+                text_color = RGB(35, 220, 80);
+            }
+        } else if (!has_icon) {
+            text_color = theme_col;
+        }
+
+        badge.label = std::move(label);
+        badge.text_color = text_color;
+    }
+    return badges;
+}
+
+int ScaleCardSize(int size, int scale) {
+    return MulDiv(size, scale, 1080);
+}
+
+int CountUnitRows(const std::vector<UnitStat>& units) {
+    return std::min(5, (int)std::count_if(units.begin(), units.end(), [](const UnitStat& u) { return u.kills > 0; }));
+}
+
+SummarySectionLayout PrepareSection(const PlayerInfo& player, COLORREF color) {
+    SummarySectionLayout layout;
+    layout.badges = PrepareBadges(player.contributions, color);
+    layout.show_masteries = kCommanderMasteries.find(player.commander) != kCommanderMasteries.end() &&
+        std::any_of(player.masteries.begin(), player.masteries.end(), [](int points) { return points > 0; });
+    layout.unit_rows = CountUnitRows(player.units);
+    return layout;
+}
+
+void LayoutSummarySection(HDC hdc, const SummaryOverlayFonts& fonts, SummarySectionLayout& layout,
+                          int width, int scale) {
+    auto px = [scale](int size) { return ScaleCardSize(size, scale); };
+    int x = 0;
+    int y = px(52);
+    const int badge_h = px(32);
+    SelectObject(hdc, fonts.hFontUnitBold);
+    for (auto& badge : layout.badges) {
+        SIZE text_size{};
+        if (!badge.label.empty()) {
+            GetTextExtentPoint32W(hdc, badge.label.c_str(), (int)badge.label.size(), &text_size);
+        }
+        const int icon_width = badge.icon.empty() ? px(8) : px(30) + px(4);
+        const int badge_w = std::min(width, icon_width + (badge.label.empty() ? 0 : (int)text_size.cx + px(8)));
+        if (x + badge_w > width) {
+            x = 0;
+            y += badge_h + px(4);
+        }
+        badge.bounds = {x, y, x + badge_w, y + badge_h};
+        x += badge_w + px(4);
+    }
+    if (!layout.badges.empty()) y += badge_h + px(6);
+    layout.masteries_top = y;
+    if (layout.show_masteries) y += 6 * px(18) + px(6);
+    layout.units_top = y;
+    if (layout.unit_rows) y += px(20) + layout.unit_rows * px(22);
+    layout.height = y + px(8);
+}
+
+void RenderSummarySection(HDC hdc, const SummaryOverlayFonts& fonts,
+                        int rx, int rw, int height, int total_kills, int scale,
                         int card_y, const std::string& cmdr_name, const std::string& player_name,
                         int prestige_idx, const std::string& prestige_str,
                         const std::vector<int>& masteries,
                         const std::vector<UnitStat>& units,
-                        const std::vector<Contribution>& contributions,
+                        const SummarySectionLayout& layout,
                         int p_kills,
                         COLORREF theme_col, bool is_amon, const std::string& enemy_comp_name) {
+    auto px = [scale](int size) { return ScaleCardSize(size, scale); };
+
     // Name (Large, Bold)
     SelectObject(hdc, fonts.hFontPlayerName);
     SetTextColor(hdc, theme_col);
     std::wstring title_str = is_amon ? ToWide(TR("Amon")) : ToWide(Win32Utils::CleanPlayerName(player_name));
-    RECT rcName = { rx, card_y, rx + rw, card_y + 26 };
-    DrawTextW(hdc, title_str.c_str(), -1, &rcName, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    RECT rcName = { rx, card_y, rx + rw, card_y + px(28) };
+    DrawTextW(hdc, title_str.c_str(), -1, &rcName, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     // Prestige Title / Enemy Comp Name
     SelectObject(hdc, fonts.hFontPrestige);
@@ -485,121 +589,80 @@ void DrawSummarySection(HDC hdc, const SummaryOverlayFonts& fonts,
         }
     }
     SetTextColor(hdc, theme_col);
-    RECT rcPres = { rx, card_y + 28, rx + rw, card_y + 48 };
+    RECT rcPres = { rx, card_y + px(28), rx + rw, card_y + px(48) };
     DrawTextW(hdc, sub_title.c_str(), -1, &rcPres, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    int cur_y = card_y + 52;
-
-    // Ordered contribution badges preserve the replay's outlaw order and counts.
-    if (!is_amon && !contributions.empty()) {
+    if (!layout.badges.empty()) {
         SelectObject(hdc, fonts.hFontUnitBold);
-        const int icon_sz = 30;
-        const int badge_h = 32;
-        int x = rx;
-        for (const auto& contribution : contributions) {
-            std::vector<uint32_t> icon;
-            int icon_w = 0, icon_h = 0;
-            bool has_icon = LoadContributionIcon(contribution.icon, icon, icon_w, icon_h);
-            std::wstring label = has_icon ? L"" : ToWide(TR(contribution.icon.c_str()));
-            COLORREF text_color = RGB(245, 245, 245);
-            if (contribution.count > 0) {
-                const bool plain = contribution.icon == "hfts" || contribution.icon == "tus" ||
-                                   contribution.icon == "propagators" || contribution.icon == "voidrifts" ||
-                                   contribution.icon == "turkey" || contribution.icon == "voidreanimators" ||
-                                   contribution.icon == "deadofnight" || contribution.icon == "minesweeper" ||
-                                   contribution.icon == "missilecommand";
-                if (contribution.icon == "killbots") {
-                    label += L" -" + std::to_wstring(contribution.count);
-                    text_color = RGB(255, 60, 60);
-                } else if (plain) {
-                    label += L" " + std::to_wstring(contribution.count);
-                    text_color = RGB(240, 240, 240);
-                } else {
-                    label += L" +" + std::to_wstring(contribution.count);
-                    text_color = RGB(35, 220, 80);
-                }
-            } else if (!has_icon) {
-                text_color = theme_col;
-            }
-
-            SIZE size{};
-            if (!label.empty()) {
-                GetTextExtentPoint32W(hdc, label.c_str(), (int)label.size(), &size);
-            }
-            int badge_w = std::min(rw, (has_icon ? icon_sz + 4 : 8) + (label.empty() ? 0 : (int)size.cx + 8));
-            if (x + badge_w > rx + rw) { x = rx; cur_y += badge_h + 4; }
-            HBRUSH brush = CreateSolidBrush(RGB(38, 44, 54));
-            RECT badge = {x, cur_y, x + badge_w, cur_y + badge_h};
-            FillRect(hdc, &badge, brush);
-            DeleteObject(brush);
-            if (has_icon) {
+        const int icon_size = px(30);
+        HBRUSH background = CreateSolidBrush(RGB(38, 44, 54));
+        for (const auto& badge : layout.badges) {
+            RECT bounds = badge.bounds;
+            OffsetRect(&bounds, rx, card_y);
+            FillRect(hdc, &bounds, background);
+            if (!badge.icon.empty()) {
                 BITMAPINFO bmi{};
                 bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-                bmi.bmiHeader.biWidth = icon_w;
-                bmi.bmiHeader.biHeight = -icon_h;
+                bmi.bmiHeader.biWidth = badge.icon_w;
+                bmi.bmiHeader.biHeight = -badge.icon_h;
                 bmi.bmiHeader.biPlanes = 1;
                 bmi.bmiHeader.biBitCount = 32;
                 bmi.bmiHeader.biCompression = BI_RGB;
                 int old_mode = SetStretchBltMode(hdc, COLORONCOLOR);
-                int icon_y_offset = (badge_h - icon_sz) / 2;
-                StretchDIBits(hdc, x + 2, cur_y + icon_y_offset, icon_sz, icon_sz, 0, 0, icon_w, icon_h,
-                              icon.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
+                const int icon_y = bounds.top + (bounds.bottom - bounds.top - icon_size) / 2;
+                StretchDIBits(hdc, bounds.left + px(2), icon_y, icon_size, icon_size, 0, 0, badge.icon_w, badge.icon_h,
+                              badge.icon.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
                 SetStretchBltMode(hdc, old_mode);
+                bounds.left += icon_size + px(2);
             }
-            if (!label.empty()) {
-                RECT rcText = badge;
-                if (has_icon) rcText.left += icon_sz + 2;
-                SetTextColor(hdc, text_color);
-                DrawTextW(hdc, label.c_str(), -1, &rcText, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            if (!badge.label.empty()) {
+                SetTextColor(hdc, badge.text_color);
+                DrawTextW(hdc, badge.label.c_str(), -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             }
-            x += badge_w + 4;
         }
-        cur_y += badge_h + 6;
+        DeleteObject(background);
     }
 
-    // 6 Masteries (P1 and P2 only, 6 lines)
-    if (!is_amon) {
-        auto m_it = kCommanderMasteries.find(cmdr_name);
-        if (m_it != kCommanderMasteries.end() && std::any_of(masteries.begin(), masteries.end(), [](int n) { return n > 0; })) {
-            SelectObject(hdc, fonts.hFontMastery);
-            for (int m_idx = 0; m_idx < 6; ++m_idx) {
-                int pts = (m_idx < (int)masteries.size()) ? masteries[m_idx] : 0;
-                std::wstring mname = ToWide(TR(m_it->second[m_idx]));
+    if (layout.show_masteries) {
+        const auto& mastery_names = kCommanderMasteries.at(cmdr_name);
+        const int row_height = px(18);
+        SelectObject(hdc, fonts.hFontMastery);
+        for (int m_idx = 0; m_idx < 6; ++m_idx) {
+            const int pts = (m_idx < (int)masteries.size()) ? masteries[m_idx] : 0;
+            const int row_y = card_y + layout.masteries_top + m_idx * row_height;
+            const std::wstring name = ToWide(TR(mastery_names[m_idx]));
 
-                COLORREF mcol = (pts > 0) ? RGB(255, 220, 135) : RGB(130, 125, 110);
-                SetTextColor(hdc, mcol);
+            SetTextColor(hdc, pts > 0 ? RGB(255, 220, 135) : RGB(130, 125, 110));
+            RECT rcPts = {rx, row_y, rx + px(24), row_y + row_height};
+            const std::wstring pts_str = std::to_wstring(pts);
+            DrawTextW(hdc, pts_str.c_str(), -1, &rcPts, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
-                RECT rcPts = { rx, cur_y + m_idx * 18, rx + 24, cur_y + (m_idx + 1) * 18 };
-                std::wstring pts_str = std::to_wstring(pts);
-                DrawTextW(hdc, pts_str.c_str(), -1, &rcPts, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-
-                RECT rcMName = { rx + 30, cur_y + m_idx * 18, rx + rw, cur_y + (m_idx + 1) * 18 };
-                DrawTextW(hdc, mname.c_str(), -1, &rcMName, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            }
-            cur_y += 6 * 18 + 6;
+            RECT rcMName = {rx + px(30), row_y, rx + rw, row_y + row_height};
+            DrawTextW(hdc, name.c_str(), -1, &rcMName, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
     }
 
-    if (std::none_of(units.begin(), units.end(), [](const UnitStat& u) { return u.kills > 0; })) return;
+    if (!layout.unit_rows) return;
+    int cur_y = card_y + layout.units_top;
 
     // Units Breakdown Table
     SelectObject(hdc, fonts.hFontUnit);
     SetTextColor(hdc, RGB(255, 255, 255));
-    RECT rcHKills = { rx + (int)(rw * 0.40f), cur_y, rx + (int)(rw * 0.65f), cur_y + 18 };
+    RECT rcHKills = { rx + (int)(rw * 0.40f), cur_y, rx + (int)(rw * 0.65f), cur_y + px(18) };
     std::wstring kills_th = ToWide(TR("kills"));
     DrawTextW(hdc, kills_th.c_str(), -1, &rcHKills, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     SetTextColor(hdc, RGB(0, 213, 50)); // Green header
-    RECT rcHCreated = { rx + (int)(rw * 0.70f), cur_y, rx + (int)(rw * 0.84f), cur_y + 18 };
+    RECT rcHCreated = { rx + (int)(rw * 0.70f), cur_y, rx + (int)(rw * 0.84f), cur_y + px(18) };
     std::wstring created_th = ToWide(TR("created"));
     DrawTextW(hdc, created_th.c_str(), -1, &rcHCreated, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     SetTextColor(hdc, RGB(255, 51, 51)); // Red header
-    RECT rcHLost = { rx + (int)(rw * 0.86f), cur_y, rx + rw, cur_y + 18 };
+    RECT rcHLost = { rx + (int)(rw * 0.86f), cur_y, rx + rw, cur_y + px(18) };
     std::wstring lost_th = ToWide(TR("lost"));
     DrawTextW(hdc, lost_th.c_str(), -1, &rcHLost, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    cur_y += 20;
+    cur_y += px(20);
 
     // Preprocess units
     std::vector<UnitStat> proc_units = units;
@@ -637,28 +700,27 @@ void DrawSummarySection(HDC hdc, const SummaryOverlayFonts& fonts,
     int match_kills = (total_kills > 0) ? total_kills : p_tot;
 
     // Render Unit Rows
-    int max_rows = 5;
     HBRUSH hBrushTheme = CreateSolidBrush(theme_col);
-    for (int i = 0; i < max_rows && i < (int)proc_units.size(); ++i) {
+    for (int i = 0; i < layout.unit_rows; ++i) {
         const auto& u = proc_units[i];
-        int row_y = cur_y + i * 22;
+        int row_y = cur_y + i * px(22);
 
         // Unit Name
         SelectObject(hdc, fonts.hFontUnit);
         SetTextColor(hdc, theme_col);
         std::wstring uname = ToWide(TR(u.name.c_str()));
-        RECT rcUName = { rx, row_y, rx + (int)(rw * 0.38f), row_y + 20 };
+        RECT rcUName = { rx, row_y, rx + (int)(rw * 0.38f), row_y + px(20) };
         DrawTextW(hdc, uname.c_str(), -1, &rcUName, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
         // Proportional Kill Bar
         int kbar_x = rx + (int)(rw * 0.38f);
         int kbar_w = (int)(rw * 0.30f);
-        int kbar_h = 16;
+        int kbar_h = px(16);
         int fill_w = (int)(height * 0.50f * ((float)u.kills / match_kills));
-        if (u.kills > 0 && fill_w < 6) fill_w = 6;
+        if (u.kills > 0 && fill_w < px(6)) fill_w = px(6);
         if (fill_w > kbar_w) fill_w = kbar_w;
 
-        RECT rcBarFill = { kbar_x, row_y + 2, kbar_x + fill_w, row_y + 2 + kbar_h };
+        RECT rcBarFill = { kbar_x, row_y + px(2), kbar_x + fill_w, row_y + px(2) + kbar_h };
         FillRect(hdc, &rcBarFill, hBrushTheme);
 
         // Kills Text
@@ -666,7 +728,7 @@ void DrawSummarySection(HDC hdc, const SummaryOverlayFonts& fonts,
         SetTextColor(hdc, RGB(255, 255, 255));
         int pct = (int)((is_amon ? u.kill_fraction : (float)u.kills / p_tot) * 100.0f + 0.5f);
         std::wstring ktext = std::to_wstring(pct) + L"% | " + std::to_wstring(u.kills);
-        RECT rcKText = { kbar_x + 6, row_y, kbar_x + kbar_w - 6, row_y + 20 };
+        RECT rcKText = { kbar_x + px(6), row_y, kbar_x + kbar_w - px(6), row_y + px(20) };
         DrawTextW(hdc, ktext.c_str(), -1, &rcKText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         // Created Count
@@ -674,16 +736,82 @@ void DrawSummarySection(HDC hdc, const SummaryOverlayFonts& fonts,
         SetTextColor(hdc, RGB(0, 213, 50));
         bool hide_counts = (u.name.find("Top Bar") != std::string::npos || u.name.find("面板") != std::string::npos);
         std::wstring ctext = (hide_counts || u.created <= 0) ? L"-" : std::to_wstring(u.created);
-        RECT rcCText = { rx + (int)(rw * 0.70f), row_y, rx + (int)(rw * 0.84f), row_y + 20 };
+        RECT rcCText = { rx + (int)(rw * 0.70f), row_y, rx + (int)(rw * 0.84f), row_y + px(20) };
         DrawTextW(hdc, ctext.c_str(), -1, &rcCText, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Lost Count
         SetTextColor(hdc, RGB(255, 51, 51));
         std::wstring ltext = (hide_counts || u.lost <= 0) ? L"-" : std::to_wstring(u.lost);
-        RECT rcLText = { rx + (int)(rw * 0.86f), row_y, rx + rw, row_y + 20 };
+        RECT rcLText = { rx + (int)(rw * 0.86f), row_y, rx + rw, row_y + px(20) };
         DrawTextW(hdc, ltext.c_str(), -1, &rcLText, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     DeleteObject(hBrushTheme);
+}
+
+} // namespace
+
+void DrawSummaryCards(HDC hdc, const ReplayRecord& record, int x, int width,
+                      int top, int bottom, int height, const wchar_t* font_family) {
+    if (top >= bottom || width <= 0) return;
+    const COLORREF blue = RGB(0, 128, 248);
+    const COLORREF green = RGB(0, 213, 50);
+    auto first = PrepareSection(record.p1, blue);
+    auto second = PrepareSection(record.p2, green);
+    SummarySectionLayout amon;
+    amon.unit_rows = CountUnitRows(record.amon_units);
+
+    int p1_kills = record.p1.kills;
+    int p2_kills = record.p2.kills;
+    if (p1_kills <= 0 && p2_kills <= 0) {
+        for (const auto& unit : record.p1.units) p1_kills += unit.kills;
+        for (const auto& unit : record.p2.units) p2_kills += unit.kills;
+    }
+    const int total_kills = p1_kills + p2_kills;
+
+    // Use the monitor height as the target scale, then fit dense cards into the space above the footer.
+    const auto old_font = GetCurrentObject(hdc, OBJ_FONT);
+    SummaryOverlayFonts fonts;
+    auto release_fonts = [&] {
+        SelectObject(hdc, old_font);
+        DeleteObject(fonts.hFontPlayerName);
+        DeleteObject(fonts.hFontPrestige);
+        DeleteObject(fonts.hFontMastery);
+        DeleteObject(fonts.hFontUnit);
+        DeleteObject(fonts.hFontUnitBold);
+    };
+    int scale = height;
+    const int available_height = bottom - top;
+    for (;;) {
+        auto font = [&](int size, int weight) {
+            return CreateFontW(std::max(1, ScaleCardSize(size, scale)), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                               CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, font_family);
+        };
+        fonts.hFontPlayerName = font(27, FW_BOLD);
+        fonts.hFontPrestige = font(17, FW_BOLD);
+        fonts.hFontMastery = font(16, FW_NORMAL);
+        fonts.hFontUnit = font(17, FW_NORMAL);
+        fonts.hFontUnitBold = font(17, FW_BOLD);
+        LayoutSummarySection(hdc, fonts, first, width, scale);
+        LayoutSummarySection(hdc, fonts, second, width, scale);
+        LayoutSummarySection(hdc, fonts, amon, width, scale);
+        const int needed = first.height + second.height + amon.height;
+        if (needed <= available_height || scale == 1) break;
+        release_fonts();
+        scale = std::max(1, std::min(scale - 1, MulDiv(scale, available_height, needed)));
+    }
+
+    const int second_top = top + first.height;
+    const int amon_top = second_top + second.height;
+    const auto& p1 = record.p1;
+    const auto& p2 = record.p2;
+    RenderSummarySection(hdc, fonts, x, width, height, total_kills, scale, top, p1.commander, p1.name,
+                         p1.prestige, p1.prestige_name, p1.masteries, p1.units, first, p1_kills, blue, false, "");
+    RenderSummarySection(hdc, fonts, x, width, height, total_kills, scale, second_top, p2.commander, p2.name,
+                         p2.prestige, p2.prestige_name, p2.masteries, p2.units, second, p2_kills, green, false, "");
+    RenderSummarySection(hdc, fonts, x, width, height, total_kills, scale, amon_top, "", "", 0, "",
+                         {}, record.amon_units, amon, 0, RGB(255, 51, 51), true, record.enemy_comp);
+    release_fonts();
 }
 
 } // namespace sc2

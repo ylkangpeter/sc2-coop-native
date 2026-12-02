@@ -39,9 +39,10 @@ int main() {
         // broken asset path or failed image decode, not merely a nonempty DIB.
         auto icon_red_pixels = [&](const std::string& icon) {
             std::fill(pixels, pixels + width * height, 0);
-            sc2::DrawSummarySection(dc, fonts, 30, 300, height, 0, 100,
-                "Raynor", "P1", 0, "", {}, {}, {{icon, 1}}, 0,
-                RGB(0, 128, 248), false, "");
+            sc2::ReplayRecord match;
+            match.p1.name = "P1";
+            match.p1.contributions = {{icon, 1}};
+            sc2::DrawSummaryCards(dc, match, 30, 300, 100, height, 1080, L"Microsoft YaHei");
             GdiFlush();
             int count = 0;
             for (int y = 153; y < 168; ++y) for (int x = 32; x < 47; ++x) {
@@ -132,15 +133,44 @@ int main() {
         render_banner(rx, rw);
         assert(mutator_suffix_x() == rx + rw);
         sc2::I18n::SetLanguage("zh_CN");
-        sc2::DrawSummarySection(dc, fonts, rx, rw, height, 160, height / 4,
-            record.p1.commander, record.p1.name, 1, "", {30, 0, 30, 0, 30, 0},
-            record.p1.units, record.p1.contributions, 100, RGB(0, 128, 248), false, "");
-        sc2::DrawSummarySection(dc, fonts, rx, rw, height, 160, height / 2,
-            record.p2.commander, record.p2.name, 0, "", {}, {}, record.p2.contributions,
-            60, RGB(0, 213, 50), false, "");
-        sc2::DrawSummarySection(dc, fonts, rx, rw, height, 160, height * 3 / 4,
-            "", "", 0, "", {}, {{"Zergling", 1, 1, 25, 0.25f}}, {},
-            0, RGB(255, 51, 51), true, "");
+        // The same content must scale in physical pixels at 720p, 1080p, and 2160p.
+        // Include wrapped fallback badges, masteries, and five rows in each card.
+        record.p1.name = "REGRESSION";
+        record.p1.masteries = record.p2.masteries = {30, 0, 30, 0, 30, 0};
+        record.p1.units = record.p2.units = record.amon_units = {
+            {"Marine", 30, 10, 100, 0.35f}, {"Firebat", 30, 10, 61, 0.25f},
+            {"Medic", 30, 10, 35, 0.20f}, {"Marauder", 30, 10, 20, 0.15f},
+            {"Viking", 30, 10, 10, 0.05f}
+        };
+        for (int i = 0; i < 4; ++i) {
+            record.p1.contributions.push_back({"Long fallback contribution " + std::to_string(i), 100});
+            record.p2.contributions.push_back({"Long fallback contribution " + std::to_string(i), 100});
+        }
+        const int top = height / 6;
+        const int bottom = height - 2 * sc2::SummaryFooterLineHeight(height);
+        std::fill(pixels, pixels + width * height, 0);
+        sc2::DrawSummaryCards(dc, record, rx, rw, top, bottom, height, L"Microsoft YaHei");
+        GdiFlush();
+        int name_ink_rows = 0;
+        for (int y = top; y < top + height / 32; ++y) {
+            auto row = pixels + y * width;
+            name_ink_rows += std::any_of(row + rx, row + rx + rw, [](uint32_t pixel) {
+                return (pixel & 0xffffff) != 0;
+            });
+        }
+        // Make sure the 4K name grows well beyond the old 1080p cap.
+        assert(name_ink_rows >= height / 100);
+        bool amon_drawn = false;
+        for (int y = height / 2; y < bottom; ++y) {
+            auto row = pixels + y * width;
+            amon_drawn |= std::any_of(row + rx, row + rx + rw, [](uint32_t pixel) {
+                return (pixel & 0xffffff) == 0xff3333;
+            });
+        }
+        assert(amon_drawn);
+        assert(std::none_of(pixels + bottom * width, pixels + width * height, [](uint32_t pixel) {
+            return (pixel & 0xffffff) != 0;
+        }));
         sc2::DrawSummaryChart(dc, fonts, 0, 0, width / 2 - 10, height / 4,
             L"Empty", 0, {}, {}, {}, {}, RGB(0, 128, 248), RGB(0, 213, 50));
         GdiFlush();

@@ -1,10 +1,14 @@
+#include <algorithm>
+#include <cassert>
 #include <iostream>
 #include <windows.h>
+#include <backends/imgui_impl_win32.h>
 #include "../src/ui/hud/summary_overlay.h"
 #include "../src/db/database.h"
 #include "../src/app_state.h"
 
 int main() {
+    ImGui_ImplWin32_EnableDpiAwareness();
     std::cout << "Testing overlay click...\n";
     HINSTANCE hInstance = GetModuleHandleW(nullptr);
 
@@ -21,9 +25,18 @@ int main() {
     auto& overlay = sc2::SummaryOverlay::Instance();
     overlay.Init(hInstance);
     overlay.ShowLatest();
+    overlay.Update(0.5f);
 
     HWND hwnd = overlay.GetHwnd();
     std::cout << "Found hwnd: " << hwnd << "\n";
+    assert(hwnd);
+    RECT bounds{};
+    assert(GetWindowRect(hwnd, &bounds));
+    MONITORINFO monitor{sizeof(monitor)};
+    assert(GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor));
+    RECT expected = monitor.rcMonitor;
+    expected.left = std::max(expected.left, expected.right - (expected.bottom - expected.top));
+    assert(EqualRect(&bounds, &expected));
 
     if (hwnd) {
         // Send click at center of window (300, 100)
