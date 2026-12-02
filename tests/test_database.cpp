@@ -7,6 +7,7 @@
 #include "../src/db/database.h"
 #include "../src/app_state.h"
 #include "../src/replay/replay_summary_cache.h"
+#include "../src/replay/player_identity.h"
 
 int main() {
     std::cout << "[TEST] Running SQLite Database tests..." << std::endl;
@@ -272,6 +273,12 @@ int main() {
         assert(total_p == 1);
         assert(p_list.size() == 1);
         assert(p_list[0].name == "RealAlly");
+        assert(p_list[0].handles == std::vector<std::string>{"2-S2-1-999999"});
+        const auto identity = sc2::ParseReplayPlayerIdentity(p_list[0].handles[0]);
+        assert(std::string_view(identity.region) == "EU");
+        assert(identity.account_id == "999999");
+        assert(sc2::ParseReplayPlayerIdentity("0-S2-0-0").account_id.empty());
+        assert(!sc2::ReplayPathHasAccount("C:/Accounts/2-S2-1-9999990/Replays/game.SC2Replay", "2-S2-1-999999"));
         std::cout << "Ally correctly identified as RealAlly even when user is in P2 slot without handle in file path!" << std::endl;
 
         // Also test CalculateStats p2_is_me
@@ -284,6 +291,25 @@ int main() {
         assert(st.my_commanders.size() == 1 && st.my_commanders[0].commander == "Raynor");
         assert(st.ally_commanders.size() == 1 && st.ally_commanders[0].commander == "Artanis");
         std::cout << "CalculateStats p2_is_me successfully matched user handle for commander stats!" << std::endl;
+
+        auto other_region = r_swap;
+        other_region.p1.name = "MyCNAccount";
+        other_region.p1.handle = "5-S2-1-123456";
+        other_region.p2.name = "RealAlly";
+        other_region.p2.handle = "5-S2-1-654321";
+        other_region.file_path = "C:/Accounts/5-S2-1-123456/Replays/other_region.SC2Replay";
+        other_region.game_date = "2025-01-04 12:00:00";
+        {
+            auto& state = sc2::AppState::Instance();
+            std::lock_guard<std::mutex> lock(state.user_handles_mutex);
+            state.user_handles.insert(other_region.p2.handle);
+        }
+        assert(sc2::ReplayPathHasAccount(other_region.file_path, other_region.p1.handle));
+        db.BatchSaveReplays({other_region});
+        p_list = db.QueryPlayers("RealAlly", "wins", false, 10, 0, total_p);
+        assert(total_p == 1 && p_list.size() == 1 && p_list[0].total_games == 2);
+        const std::vector<std::string> expected_handles{"2-S2-1-999999", "5-S2-1-654321"};
+        assert(p_list[0].handles == expected_handles);
     }
 
     // 9. Test "Unknown" game results not counted as Defeat / Loss

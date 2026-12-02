@@ -1,6 +1,8 @@
 #include "database.h"
 #include "sqlite_raii.h"
 #include <sqlite3.h>
+#include <algorithm>
+#include <sstream>
 #include <iostream>
 #include <ctime>
 
@@ -16,13 +18,25 @@ std::vector<PlayerRecord> Database::QueryPlayers(const std::string& search_filte
     out_total_count = 0;
     if (!m_db) return players;
 
-    std::string count_sql = R"(
-        WITH ally_replays AS (
-            SELECT
-                CASE WHEN is_user_handle(p.p2_handle) OR (p.p2_handle != '' AND instr(p.file_path, p.p2_handle) > 0)
-                     THEN p.p1_name ELSE p.p2_name END as player_name
-            FROM replays p
+    const std::string ally_replays = R"(
+        WITH replay_owners AS (
+            SELECT *,
+                   CASE
+                       WHEN p2_handle != '' AND instr(replace(file_path, char(92), '/'), '/' || p2_handle || '/') > 0 THEN 1
+                       WHEN p1_handle != '' AND instr(replace(file_path, char(92), '/'), '/' || p1_handle || '/') > 0 THEN 0
+                       ELSE is_user_handle(p2_handle)
+                   END AS p2_is_owner
+            FROM replays
+        ),
+        ally_replays AS (
+            SELECT CASE WHEN p2_is_owner THEN p1_name ELSE p2_name END AS player_name,
+                   CASE WHEN p2_is_owner THEN p1_apm ELSE p2_apm END AS player_apm,
+                   CASE WHEN p2_is_owner THEN p1_handle ELSE p2_handle END AS player_handle,
+                   result, file_mtime
+            FROM replay_owners
         )
+    )";
+    std::string count_sql = ally_replays + R"(
         SELECT COUNT(DISTINCT a.player_name)
         FROM ally_replays a
         LEFT JOIN player_notes n ON a.player_name = n.player_name
@@ -57,17 +71,7 @@ std::vector<PlayerRecord> Database::QueryPlayers(const std::string& search_filte
     else if (sort_column == "name") order_sql = sort_ascending ? "player_name ASC" : "player_name DESC";
     else if (sort_column == "total_games") order_sql = sort_ascending ? "total_games ASC" : "total_games DESC";
 
-    std::string query_sql = R"(
-        WITH ally_replays AS (
-            SELECT
-                CASE WHEN is_user_handle(p.p2_handle) OR (p.p2_handle != '' AND instr(p.file_path, p.p2_handle) > 0)
-                     THEN p.p1_name ELSE p.p2_name END as player_name,
-                CASE WHEN is_user_handle(p.p2_handle) OR (p.p2_handle != '' AND instr(p.file_path, p.p2_handle) > 0)
-                     THEN p.p1_apm ELSE p.p2_apm END as player_apm,
-                p.result,
-                p.file_mtime
-            FROM replays p
-        )
+    std::string query_sql = ally_replays + R"(
         SELECT a.player_name,
                COUNT(*) as total_games,
                SUM(CASE WHEN a.result = 'Victory' THEN 1 ELSE 0 END) as wins,
@@ -76,7 +80,8 @@ std::vector<PlayerRecord> Database::QueryPlayers(const std::string& search_filte
                      NULLIF(SUM(CASE WHEN a.result IN ('Victory', 'Defeat') THEN 1 ELSE 0 END), 0), 1) as winrate,
                ROUND(AVG(a.player_apm)) as median_apm,
                MAX(a.file_mtime) as last_played,
-               COALESCE(n.note, '') as note
+               COALESCE(n.note, '') as note,
+               GROUP_CONCAT(DISTINCT NULLIF(a.player_handle, '')) AS handles
         FROM ally_replays a
         LEFT JOIN player_notes n ON a.player_name = n.player_name
         WHERE a.player_name IS NOT NULL AND a.player_name != ''
@@ -113,6 +118,11 @@ std::vector<PlayerRecord> Database::QueryPlayers(const std::string& search_filte
         pr.median_apm = stmt.ColumnInt(5);
         pr.last_played_mtime = stmt.ColumnInt64(6);
         pr.note = stmt.ColumnText(7);
+        std::istringstream handles(stmt.ColumnText(8));
+        for (std::string handle; std::getline(handles, handle, ',');) {
+            pr.handles.push_back(std::move(handle));
+        }
+        std::sort(pr.handles.begin(), pr.handles.end());
         players.push_back(std::move(pr));
     }
 

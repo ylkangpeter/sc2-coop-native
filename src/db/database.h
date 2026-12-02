@@ -27,6 +27,7 @@ struct PlayerRecord {
     double top_commander_freq = 0.0;
     std::string note;
     int64_t last_played_mtime = 0;
+    std::vector<std::string> handles;
 };
 
 struct MapStat {

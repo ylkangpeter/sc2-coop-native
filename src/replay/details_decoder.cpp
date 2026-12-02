@@ -1,5 +1,6 @@
 #include "s2_decoder.h"
 #include "s2_proto_utils.h"
+#include "player_identity.h"
 #include <sstream>
 
 namespace sc2 {
@@ -69,11 +70,7 @@ std::vector<DecodedPlayer> S2Decoder::DecodeDetails(const std::vector<uint8_t>& 
                                     SkipValue(buf, t_type);
                                 }
                             }
-                            if (region_id == 1) player.region = "NA";
-                            else if (region_id == 2) player.region = "EU";
-                            else if (region_id == 3) player.region = "KR";
-                            else if (region_id == 5) player.region = "CN";
-                            else player.region = "Global";
+                            player.region = ReplayRegion(region_id);
 
                             std::ostringstream oss;
                             oss << region_id << "-S2-" << realm_id << "-" << toon_id;

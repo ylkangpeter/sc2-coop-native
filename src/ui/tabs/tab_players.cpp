@@ -1,6 +1,7 @@
 #include "tab_players.h"
 #include "../../app_state.h"
 #include "../../db/database.h"
+#include "../../replay/player_identity.h"
 #include "../../utils/win32_utils.h"
 #include "../../i18n/i18n.h"
 
@@ -95,7 +96,7 @@ void TabPlayers::Render(AppState& state) {
     auto& players = s_cached_players;
 
     // 3. Render Table
-    const ImGuiTableFlags table_flags = ImGuiTableFlags_ScrollY |
+    const ImGuiTableFlags table_flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
                                         ImGuiTableFlags_RowBg |
                                         ImGuiTableFlags_BordersOuter |
                                         ImGuiTableFlags_BordersInnerH |
@@ -104,7 +105,9 @@ void TabPlayers::Render(AppState& state) {
 
     float footer_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 12.0f;
     float table_height = ImGui::GetContentRegionAvail().y - footer_h;
-    if (ImGui::BeginTable("PlayersTable", 8, table_flags, ImVec2(0, table_height))) {
+    const float available_width = ImGui::GetContentRegionAvail().x;
+    const float inner_width = available_width > 820.0f ? available_width : 820.0f;
+    if (ImGui::BeginTable("PlayersTable", 10, table_flags, ImVec2(0, table_height), inner_width)) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(TR("Player Name"), ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn(TR("Games"), ImGuiTableColumnFlags_WidthFixed, 60.0f);
@@ -114,6 +117,8 @@ void TabPlayers::Render(AppState& state) {
         ImGui::TableSetupColumn(TR("APM"), ImGuiTableColumnFlags_WidthFixed, 55.0f);
         ImGui::TableSetupColumn(TR("Player Note"), ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn(TR("Actions"), ImGuiTableColumnFlags_WidthFixed, 160.0f);
+        ImGui::TableSetupColumn(TR("Server"), ImGuiTableColumnFlags_WidthFixed, 65.0f);
+        ImGui::TableSetupColumn(TR("Account ID"), ImGuiTableColumnFlags_WidthFixed, 100.0f);
         ImGui::TableHeadersRow();
 
         for (size_t i = 0; i < players.size(); ++i) {
@@ -181,6 +186,26 @@ void TabPlayers::Render(AppState& state) {
             }
             ImGui::PopStyleVar();
             ImGui::PopID();
+
+            std::string servers;
+            std::string account_ids;
+            for (const auto& handle : p.handles) {
+                const auto identity = ParseReplayPlayerIdentity(handle);
+                if (identity.account_id.empty()) continue;
+                if (!account_ids.empty()) {
+                    servers += '\n';
+                    account_ids += '\n';
+                }
+                servers += identity.region;
+                account_ids += identity.account_id;
+            }
+            ImGui::TableSetColumnIndex(8);
+            if (servers.empty()) ImGui::TextDisabled("-");
+            else ImGui::TextUnformatted(servers.c_str());
+
+            ImGui::TableSetColumnIndex(9);
+            if (account_ids.empty()) ImGui::TextDisabled("-");
+            else ImGui::TextUnformatted(account_ids.c_str());
         }
 
         ImGui::EndTable();

@@ -8,6 +8,7 @@
 #include "../../db/database.h"
 #include "../../utils/win32_utils.h"
 #include "../../replay/mpq_reader.h"
+#include "../../replay/player_identity.h"
 #include "../../replay/s2_decoder.h"
 #include "../texture_loader.h"
 #include "../hud/summary_overlay.h"
@@ -115,8 +116,8 @@ void TabGames::Render(AppState& state) {
 
     float footer_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 12.0f;
     float table_height = ImGui::GetContentRegionAvail().y - footer_h;
-    const float inner_width = std::max(1500.0f, ImGui::GetContentRegionAvail().x);
-    if (ImGui::BeginTable("GamesTable", 12, table_flags, ImVec2(0, table_height), inner_width)) {
+    const float inner_width = std::max(1680.0f, ImGui::GetContentRegionAvail().x);
+    if (ImGui::BeginTable("GamesTable", 14, table_flags, ImVec2(0, table_height), inner_width)) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(TR("Map"), ImGuiTableColumnFlags_WidthFixed, 130.0f);
         ImGui::TableSetupColumn(TR("Mode"), ImGuiTableColumnFlags_WidthFixed, 70.0f);
@@ -130,16 +131,22 @@ void TabGames::Render(AppState& state) {
         ImGui::TableSetupColumn(TR("Difficulty"), ImGuiTableColumnFlags_WidthFixed, 75.0f);
         ImGui::TableSetupColumn(TR("Date"), ImGuiTableColumnFlags_WidthFixed, 120.0f);
         ImGui::TableSetupColumn(TR("Actions"), ImGuiTableColumnFlags_WidthFixed, 220.0f);
+        ImGui::TableSetupColumn(TR("Server"), ImGuiTableColumnFlags_WidthFixed, 65.0f);
+        ImGui::TableSetupColumn(TR("Account ID"), ImGuiTableColumnFlags_WidthFixed, 100.0f);
         ImGui::TableHeadersRow();
 
         for (size_t i = 0; i < replays.size(); ++i) {
             auto& r = replays[i];
             ImGui::TableNextRow();
 
-            bool p2_is_me = (!r.p2.handle.empty() && r.file_path.find(r.p2.handle) != std::string::npos) ||
-                            (!r.p2.handle.empty() && AppState::Instance().HasUserHandle(r.p2.handle));
-            bool p1_is_me = (!r.p1.handle.empty() && r.file_path.find(r.p1.handle) != std::string::npos) ||
-                            (!r.p1.handle.empty() && AppState::Instance().HasUserHandle(r.p1.handle));
+            const bool p1_in_path = ReplayPathHasAccount(r.file_path, r.p1.handle);
+            const bool p2_in_path = ReplayPathHasAccount(r.file_path, r.p2.handle);
+            bool p1_is_me = p1_in_path || (!p2_in_path && state.HasUserHandle(r.p1.handle));
+            const bool p2_is_me = p2_in_path || (!p1_in_path && state.HasUserHandle(r.p2.handle));
+            ReplayPlayerIdentity owner;
+            if (p1_is_me != p2_is_me) {
+                owner = ParseReplayPlayerIdentity(p1_is_me ? r.p1.handle : r.p2.handle);
+            }
             if (!p1_is_me && !p2_is_me) {
                 p1_is_me = true; // default fallback
             }
@@ -319,6 +326,14 @@ void TabGames::Render(AppState& state) {
 
             ImGui::PopStyleVar();
             ImGui::PopID();
+
+            ImGui::TableSetColumnIndex(12);
+            if (r.region.empty()) ImGui::TextDisabled("-");
+            else ImGui::TextUnformatted(r.region.c_str());
+
+            ImGui::TableSetColumnIndex(13);
+            if (owner.account_id.empty()) ImGui::TextDisabled("-");
+            else ImGui::TextUnformatted(owner.account_id.data(), owner.account_id.data() + owner.account_id.size());
         }
 
         ImGui::EndTable();
