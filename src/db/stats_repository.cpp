@@ -92,11 +92,11 @@ StatsSummary Database::CalculateStats(const StatsFilter& filter) {
     std::string date_to_val;
     std::string ally_pattern;
 
-    if (!filter.date_from.empty() && filter.date_from != "2015-11-10") {
+    if (!filter.date_from.empty()) {
         where_clause += " AND game_date >= ?";
         date_from_val = filter.date_from;
     }
-    if (!filter.date_to.empty() && filter.date_to != "2030-12-31") {
+    if (!filter.date_to.empty()) {
         std::string to = filter.date_to;
         if (to.length() == 10) to += " 23:59:59";
         where_clause += " AND game_date <= ?";

@@ -4,7 +4,7 @@ param(
     [string]$TestFilter = '',
     [switch]$Package,
     [switch]$PackageOnly,
-    [string]$Version = 'v1.0.32',
+    [string]$Version = 'v1.0.33',
     [string]$CompilerBin = '',
     [string]$OutputDirectory = 'dist/sc2_coop',
     [switch]$Clean
@@ -99,7 +99,7 @@ $cxx = Join-Path $bin 'clang++.exe'
 $cc = Join-Path $bin 'clang.exe'
 $ar = Join-Path $bin 'llvm-ar.exe'
 $windres = Join-Path $bin 'x86_64-w64-mingw32-windres.exe'
-$cxxFlags = @('-std=c++20','-O2','-DUNICODE','-D_UNICODE','-DWIN32_LEAN_AND_MEAN','-DNOMINMAX',
+$cxxFlags = @('-std=c++20','-O2','-D_WIN32_WINNT=0x0A00','-DUNICODE','-D_UNICODE','-DWIN32_LEAN_AND_MEAN','-DNOMINMAX',
     '-Isrc','-Ivendor','-Ivendor/imgui','-Ivendor/implot','-Ivendor/nlohmann','-Ivendor/stb','-Ivendor/sqlite3','-Ivendor/stormlib')
 $libraries = @('-ld3d11','-lbcrypt','-ld3dcompiler','-ldwmapi','-lole32','-lwindowscodecs','-lwininet','-limm32','-lgdi32','-lshell32','-luuid')
 $srcHeaders = Header-Time @('src','vendor')

@@ -381,7 +381,7 @@ bool UIManager::Init(HINSTANCE hInstance, int nCmdShow) {
     int win_x = mi.rcWork.left + (mon_w - win_w) / 2;
     int win_y = mi.rcWork.top + (mon_h - win_h) / 2;
 
-    m_hwnd = CreateWindowW(m_wc.lpszClassName, L"StarCraft II Co-op Native v1.0.32",
+    m_hwnd = CreateWindowW(m_wc.lpszClassName, L"StarCraft II Co-op Native v1.0.33",
                            WS_OVERLAPPEDWINDOW, win_x, win_y, win_w, win_h,
                            nullptr, nullptr, m_wc.hInstance, nullptr);
 
@@ -472,7 +472,7 @@ void UIManager::Run() {
     MSG msg;
     ZeroMemory(&msg, sizeof(msg));
 
-    auto last_frame_time = std::chrono::high_resolution_clock::now();
+    auto last_frame_time = std::chrono::steady_clock::now();
 
     while (msg.message != WM_QUIT && !state.quit_requested) {
         if (PeekMessageW(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
@@ -481,7 +481,7 @@ void UIManager::Run() {
             continue;
         }
 
-        auto now = std::chrono::high_resolution_clock::now();
+        auto now = std::chrono::steady_clock::now();
         float dt = std::chrono::duration<float>(now - last_frame_time).count();
         last_frame_time = now;
 

@@ -9,9 +9,9 @@
 #include "../texture_loader.h"
 
 #include <imgui.h>
+#include <windows.h>
 #include <string>
 #include <algorithm>
-#include <ctime>
 #include <cstring>
 
 namespace sc2 {
@@ -40,8 +40,10 @@ void TabWeeklies::Render(AppState& state) {
         s_last_revision = current_rev;
     }
 
-    int64_t now_ts = std::time(nullptr);
-    int curr_idx = GetCurrentWeeklyMutationIndex(now_ts);
+    SYSTEMTIME local_time{};
+    GetLocalTime(&local_time);
+    const std::chrono::local_days today{std::chrono::year{local_time.wYear} / local_time.wMonth / local_time.wDay};
+    const int curr_idx = GetCurrentWeeklyMutationIndex(today);
     const auto& curr_wm = kWeeklyMutations[curr_idx];
 
     // 1. Top Card: Current Weekly Mutation Banner
@@ -193,7 +195,7 @@ void TabWeeklies::Render(AppState& state) {
             if (static_cast<int>(i) == curr_idx) {
                 ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.5f, 1.0f), "%s", TR("Active"));
             } else {
-                std::string up_date = FormatUpcomingDate(static_cast<int>(i), now_ts);
+                std::string up_date = FormatUpcomingDate(static_cast<int>(i), today);
                 ImGui::TextDisabled("%s", up_date.c_str());
             }
 

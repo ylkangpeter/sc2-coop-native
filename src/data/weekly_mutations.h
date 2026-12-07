@@ -3,9 +3,8 @@
 
 #include <string>
 #include <vector>
-#include <ctime>
+#include <chrono>
 #include <cstdio>
-#include <cstdint>
 
 namespace sc2 {
 
@@ -205,48 +204,30 @@ inline const std::vector<WeeklyMutation> kWeeklyMutations = {
     {184, "Fire in the Hole", "Miner Evacuation", {"Boom Bots", "Missile Command"}, 13, "Brutal+4"},
 };
 
-// Reference: Week #132 (index 131: Robotic Revival) started 2026-11-09 10:00:00 UTC
-inline constexpr int64_t kWeeklyCycleRefTimestamp = 1794218400LL;
+// Week #132 (Robotic Revival) is anchored to Monday, 2026-11-09, on the local calendar.
+inline constexpr std::chrono::local_days kWeeklyCycleRefDay{std::chrono::year{2026} / std::chrono::November / 9};
 inline constexpr int kWeeklyCycleRefIndex = 131; // 0-based index
-inline constexpr int64_t kSecondsPerWeek = 7 * 86400LL;
 inline constexpr int kTotalWeeklyMutations = 184;
 
-inline int GetCurrentWeeklyMutationIndex(int64_t now_ts) {
-    int64_t elapsed = now_ts - kWeeklyCycleRefTimestamp;
-    int64_t weeks = (elapsed >= 0) ? (elapsed / kSecondsPerWeek) : ((elapsed - kSecondsPerWeek + 1) / kSecondsPerWeek);
-    int idx = static_cast<int>((kWeeklyCycleRefIndex + (weeks % kTotalWeeklyMutations) + kTotalWeeklyMutations) % kTotalWeeklyMutations);
-    return idx;
+inline constexpr int GetCurrentWeeklyMutationIndex(std::chrono::local_days today) {
+    const auto weeks = std::chrono::floor<std::chrono::weeks>(today - kWeeklyCycleRefDay).count();
+    return static_cast<int>((kWeeklyCycleRefIndex + weeks % kTotalWeeklyMutations +
+                             kTotalWeeklyMutations) % kTotalWeeklyMutations);
 }
 
-inline int64_t GetCurrentWeeklyMutationStart(int64_t now_ts) {
-    int64_t elapsed = now_ts - kWeeklyCycleRefTimestamp;
-    int64_t weeks = (elapsed >= 0) ? (elapsed / kSecondsPerWeek) : ((elapsed - kSecondsPerWeek + 1) / kSecondsPerWeek);
-    return kWeeklyCycleRefTimestamp + weeks * kSecondsPerWeek;
+inline constexpr std::chrono::local_days GetUpcomingWeeklyMutationDate(int week_idx, std::chrono::local_days today) {
+    const int curr_idx = GetCurrentWeeklyMutationIndex(today);
+    const int weeks_until = (week_idx - curr_idx + kTotalWeeklyMutations) % kTotalWeeklyMutations;
+    return kWeeklyCycleRefDay + std::chrono::floor<std::chrono::weeks>(today - kWeeklyCycleRefDay) +
+           std::chrono::weeks{weeks_until};
 }
 
-inline int64_t GetUpcomingWeeklyMutationTimestamp(int week_idx, int64_t now_ts) {
-    int curr_idx = GetCurrentWeeklyMutationIndex(now_ts);
-    int weeks_until = (week_idx - curr_idx + kTotalWeeklyMutations) % kTotalWeeklyMutations;
-    int64_t curr_start = GetCurrentWeeklyMutationStart(now_ts);
-    return curr_start + weeks_until * kSecondsPerWeek;
-}
-
-inline std::string FormatUpcomingDate(int week_idx, int64_t now_ts) {
-    int curr_idx = GetCurrentWeeklyMutationIndex(now_ts);
-    if (week_idx == curr_idx) {
-        return "Active";
-    }
-    int64_t ts = GetUpcomingWeeklyMutationTimestamp(week_idx, now_ts);
-    std::time_t t = static_cast<std::time_t>(ts);
-    std::tm tm_buf;
-#ifdef _WIN32
-    gmtime_s(&tm_buf, &t);
-#else
-    gmtime_r(&t, &tm_buf);
-#endif
+inline std::string FormatUpcomingDate(int week_idx, std::chrono::local_days today) {
+    const std::chrono::year_month_day date{GetUpcomingWeeklyMutationDate(week_idx, today)};
     char buf[32];
-    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday);
-    return std::string(buf);
+    std::snprintf(buf, sizeof(buf), "%04d-%02u-%02u", static_cast<int>(date.year()),
+                  static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()));
+    return buf;
 }
 
 } // namespace sc2

@@ -657,6 +657,10 @@ int main() {
 
     // Legacy epoch placeholders must not move the career calendar to 1970.
     const auto original_calendar = db.CalculateStats(sc2::StatsFilter{});
+    sc2::StatsFilter calendar_filter;
+    calendar_filter.date_from = "2015-11-10";
+    calendar_filter.date_to = "2030-12-31";
+    const auto games_within_bounds = db.CalculateStats(calendar_filter).total_games;
     auto epoch = recs.front();
     epoch.file_path = "missing-date.SC2Replay";
     epoch.game_date = "1970-01-01 08:00";
@@ -665,6 +669,13 @@ int main() {
     assert(with_epoch.total_games == original_calendar.total_games + 1);
     assert(with_epoch.first_game_date == original_calendar.first_game_date);
     assert(with_epoch.daily_activity.front().day_epoch_seconds == original_calendar.daily_activity.front().day_epoch_seconds);
+
+    auto future = recs.front();
+    future.file_path = "after-2030.SC2Replay";
+    future.game_date = "2031-01-01 00:00";
+    assert(db.SaveReplay(future));
+    assert(db.CalculateStats(sc2::StatsFilter{}).total_games == with_epoch.total_games + 1);
+    assert(db.CalculateStats(calendar_filter).total_games == games_within_bounds);
 
     db.Close();
     std::filesystem::remove(test_db);

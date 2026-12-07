@@ -1,10 +1,10 @@
 #pragma once
 
 #include "../app_state.h"
-#include <ctime>
+#include <windows.h>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <mutex>
 #include <string>
 
@@ -19,11 +19,12 @@ inline void LogDiagnostic(const char* component, const std::string& message) {
     auto size = std::filesystem::file_size("overlay_diagnostics.log", ec);
     std::ofstream log("overlay_diagnostics.log",
         !ec && size > 1024 * 1024 ? std::ios::trunc : std::ios::app);
-    const auto now = std::time(nullptr);
-    std::tm local{};
-    localtime_s(&local, &now);
-    log << std::put_time(&local, "%Y-%m-%d %H:%M:%S")
-        << " [" << component << "] " << message << '\n';
+    SYSTEMTIME local{};
+    GetLocalTime(&local);
+    char timestamp[32];
+    std::snprintf(timestamp, sizeof(timestamp), "%04hu-%02hu-%02hu %02hu:%02hu:%02hu",
+                  local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute, local.wSecond);
+    log << timestamp << " [" << component << "] " << message << '\n';
 }
 
 } // namespace sc2

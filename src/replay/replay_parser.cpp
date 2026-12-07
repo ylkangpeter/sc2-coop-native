@@ -1,5 +1,6 @@
 #include "replay_parser.h"
 #include "mpq_reader.h"
+#include "replay_discovery.h"
 #include "s2_decoder.h"
 #include "../data/sc2_constants.h"
 #include "match_mutators.h"
@@ -7,8 +8,8 @@
 #include "../app_state.h"
 
 #include <windows.h>
-#include <sys/stat.h>
-#include <chrono>
+#include <cstdio>
+#include <ctime>
 #include <iomanip>
 #include <sstream>
 #include <iostream>
@@ -35,16 +36,26 @@ std::string ReplayParser::FormatDuration(int seconds) {
 }
 
 std::string ReplayParser::FormatTimestamp(int64_t mtime) {
-    std::time_t t = static_cast<std::time_t>(mtime);
-    std::tm tm_buf;
-#if defined(_WIN32)
-    localtime_s(&tm_buf, &t);
-#else
-    localtime_r(&t, &tm_buf);
-#endif
-    std::ostringstream oss;
-    oss << std::put_time(&tm_buf, "%Y-%m-%d %H:%M");
-    return oss.str();
+    const auto t = static_cast<std::time_t>(mtime);
+    std::tm utc{};
+    if (gmtime_s(&utc, &t) != 0) return {};
+    const SYSTEMTIME utc_time{
+        .wYear = static_cast<WORD>(utc.tm_year + 1900),
+        .wMonth = static_cast<WORD>(utc.tm_mon + 1),
+        .wDay = static_cast<WORD>(utc.tm_mday),
+        .wHour = static_cast<WORD>(utc.tm_hour),
+        .wMinute = static_cast<WORD>(utc.tm_min),
+        .wSecond = static_cast<WORD>(utc.tm_sec)
+    };
+    DYNAMIC_TIME_ZONE_INFORMATION time_zone{};
+    SYSTEMTIME local{};
+    if (GetDynamicTimeZoneInformation(&time_zone) == TIME_ZONE_ID_INVALID ||
+        !SystemTimeToTzSpecificLocalTimeEx(&time_zone, &utc_time, &local)) return {};
+
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%04hu-%02hu-%02hu %02hu:%02hu",
+                  local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute);
+    return buffer;
 }
 
 static void ApplyCommanderLevels(ReplayRecord& record, const std::vector<DecodedSlot>& slots) {
@@ -62,8 +73,8 @@ static void ApplyCommanderLevels(ReplayRecord& record, const std::vector<Decoded
 bool ReplayParser::RefreshCommanderLevels(ReplayRecord& record) {
     std::vector<uint8_t> bytes;
     auto path = Win32Utils::Utf8ToWide(record.file_path);
-    struct _stat64 st;
-    if (_wstat64(path.c_str(), &st) != 0 || st.st_mtime != record.file_mtime ||
+    const auto file = ReadReplayFileState(path);
+    if (!file || file->write_time <= 0 || ReplayEpochSeconds(file->write_time) != record.file_mtime ||
         !MpqReader::ReadFile(path, "replay.initData", bytes) || bytes.empty()) return false;
     std::vector<std::string> handles;
     ApplyCommanderLevels(record, S2Decoder::DecodeInitDataSlots(bytes, handles));
@@ -129,14 +140,14 @@ std::optional<ReplayRecord> ReplayParser::ParseFile(const std::wstring& replay_p
         record.file_path = Win32Utils::WideToUtf8(replay_path);
 
         // Get file modification time
-        struct _stat64 st;
-        if (_wstat64(replay_path.c_str(), &st) != 0) {
+        const auto file = ReadReplayFileState(replay_path);
+        if (!file || file->write_time <= 0) {
             // A replay without a reliable mtime cannot be correlated with the
             // watcher event and must not be stored as epoch 0.
             return std::nullopt;
         }
-        record.file_mtime = st.st_mtime;
-        record.game_date = FormatTimestamp(st.st_mtime);
+        record.file_mtime = ReplayEpochSeconds(file->write_time);
+        record.game_date = FormatTimestamp(record.file_mtime);
 
         // 1. Read replay.gamemetadata.json
         nlohmann::json meta_json;

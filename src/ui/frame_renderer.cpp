@@ -54,7 +54,7 @@ void FrameRenderer::RenderFrame() {
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(ImVec4(0.0f, 0.75f, 1.0f, 1.0f), "SC2 CO-OP NATIVE");
     ImGui::SameLine();
-    ImGui::TextDisabled("v1.0.32");
+    ImGui::TextDisabled("v1.0.33");
     ImGui::SameLine(0, 16.0f);
 
     // Tab Buttons

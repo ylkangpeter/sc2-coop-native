@@ -19,7 +19,7 @@ public:
     // Format seconds into "MM:SS" or "HH:MM:SS"
     static std::string FormatDuration(int seconds);
 
-    // Format file timestamp to readable string "YYYY-MM-DD HH:MM"
+    // Format a file timestamp using the current Windows time zone (YYYY-MM-DD HH:MM).
     static std::string FormatTimestamp(int64_t mtime);
 };
 

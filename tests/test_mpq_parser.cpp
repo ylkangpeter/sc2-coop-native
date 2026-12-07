@@ -1,5 +1,7 @@
 #include <iostream>
 #include <cassert>
+#include <cstdlib>
+#include <ctime>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -132,6 +134,16 @@ int main(int argc, char** argv) {
     for (const auto& c : rec.chat) {
         std::cout << "  [" << c.time_seconds << "s] " << c.player_name << ": " << c.text << std::endl;
     }
+
+#ifdef _WIN32
+    // The CRT's TZ setting must affect neither the file timestamp nor its Windows local display.
+    for (const char* timezone : {"UTC0", "PST8PDT"}) {
+        assert(_putenv_s("TZ", timezone) == 0);
+        _tzset();
+        const auto parsed = sc2::ReplayParser::ParseFile(sample_path, sc2::ReplayParseDepth::Summary);
+        assert(parsed && parsed->file_mtime == rec.file_mtime && parsed->game_date == rec.game_date);
+    }
+#endif
 
     return 0;
 }

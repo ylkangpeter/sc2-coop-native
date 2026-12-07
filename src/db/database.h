@@ -74,8 +74,8 @@ struct StatsFilter {
     bool mutations = true;
     bool wins_only = false;
 
-    std::string date_from = "2015-11-10";
-    std::string date_to = "2030-12-31";
+    std::string date_from;
+    std::string date_to;
     int min_length_minutes = 0;
     int max_length_minutes = 1000;
     std::string ally_name_filter;
