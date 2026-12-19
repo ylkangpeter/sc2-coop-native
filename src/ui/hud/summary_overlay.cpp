@@ -92,7 +92,7 @@ void SummaryOverlay::Init(HINSTANCE hInstance) {
         wc.lpszClassName,
         L"SC2 Match Summary Overlay",
         WS_POPUP,
-        bounds.right, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+        bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
         nullptr, nullptr, hInstance, nullptr
     );
     if (!m_hwnd) {
@@ -100,7 +100,15 @@ void SummaryOverlay::Init(HINSTANCE hInstance) {
     }
 }
 
+void SummaryOverlay::ClearBitmap() {
+    if (m_bitmap) {
+        DeleteObject(m_bitmap);
+        m_bitmap = nullptr;
+    }
+}
+
 void SummaryOverlay::Shutdown() {
+    ClearBitmap();
     StopForegroundWatch();
     m_anim_state = OverlayAnimState::Hidden;
     m_anim_t = 0.0f;
@@ -173,14 +181,20 @@ void SummaryOverlay::ShowMatch(const ReplayRecord& rec, bool is_best_time, float
     }
     m_browse_index = found == m_cached_recent.end() ? -1 : static_cast<int>(found - m_cached_recent.begin());
 
+    if (!m_hwnd) return;
+    const RECT bounds = GetSummaryOverlayRect();
+    HBITMAP bitmap = Render(bounds);
+    if (!bitmap) return;
+    ClearBitmap();
+    m_bitmap = bitmap;
+    m_bounds = bounds;
+
     // Start slide-in animation from right edge
     m_anim_state = OverlayAnimState::SlidingIn;
     // If it was already partially in, keep current m_anim_t
     if (m_anim_t <= 0.0f) m_anim_t = 0.01f;
 
-    Render();
     UpdatePosition(true);
-    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
     m_topmost_check_elapsed = 0.0f;
     StartForegroundWatch();
     HotkeyManager::Instance().UpdateContext();
@@ -297,10 +311,7 @@ void SummaryOverlay::Toggle() {
         Hide();
     } else if (m_anim_state == OverlayAnimState::SlidingOut) {
         m_anim_state = OverlayAnimState::SlidingIn;
-        if (m_hwnd) {
-            UpdatePosition(true);
-            ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
-        }
+        UpdatePosition(true);
     } else {
         ShowLatest();
     }
@@ -353,11 +364,8 @@ void SummaryOverlay::Update(float delta_time) {
             m_anim_state = OverlayAnimState::Hidden;
             StopForegroundWatch();
             HotkeyManager::Instance().UpdateContext();
-            if (m_hwnd) {
-                SetWindowPos(m_hwnd, nullptr, -10000, -10000, 0, 0,
-                             SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                ShowWindow(m_hwnd, SW_HIDE);
-            }
+            if (m_hwnd) ShowWindow(m_hwnd, SW_HIDE);
+            ClearBitmap();
         } else {
             UpdatePosition();
         }
@@ -365,28 +373,30 @@ void SummaryOverlay::Update(float delta_time) {
 }
 
 void SummaryOverlay::UpdatePosition(bool force_show) {
-    if (!m_hwnd) return;
-    const RECT bounds = GetSummaryOverlayRect();
-    const int width = bounds.right - bounds.left;
-    const int height = bounds.bottom - bounds.top;
+    if (!m_hwnd || !m_bitmap) return;
+    const int width = m_bounds.right - m_bounds.left;
+    const float progress = std::clamp(m_anim_t, 0.0f, 1.0f);
+    // A shared smoothstep keeps the edge continuous when the hotkey reverses direction.
+    const float fraction = progress * progress * (3.0f - 2.0f * progress);
 
-    // Cubic ease-out when sliding in, cubic ease-in when sliding out
-    float progress = m_anim_t;
-    if (progress < 0.0f) progress = 0.0f;
-    if (progress > 1.0f) progress = 1.0f;
-
-    float ease_factor;
-    if (m_anim_state == OverlayAnimState::SlidingIn || m_anim_state == OverlayAnimState::Visible) {
-        ease_factor = 1.0f - std::pow(1.0f - progress, 3.0f);
-    } else {
-        ease_factor = std::pow(progress, 2.0f);
+    // Slide the left edge while clipping the bitmap at the game monitor's right
+    // edge. Update size and position atomically so no frame spills onto a neighbor.
+    const int visible = std::max(1, static_cast<int>(width * fraction));
+    POINT dst{m_bounds.right - visible, m_bounds.top};
+    SIZE size{visible, m_bounds.bottom - m_bounds.top};
+    POINT src{0, 0};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return;
+    HGDIOBJ previous = SelectObject(dc, m_bitmap);
+    if (!UpdateLayeredWindow(m_hwnd, nullptr, &dst, &size, dc, &src, 0, &blend, ULW_ALPHA)) {
+        LogDiagnostic("summary", "UpdateLayeredWindow failed; error=" + std::to_string(GetLastError()));
+    } else if (force_show) {
+        SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
-
-    int cur_x = bounds.right - (int)(width * ease_factor);
-    int cur_y = bounds.top;
-    UINT flags = SWP_NOACTIVATE | SWP_NOZORDER;
-    if (force_show) flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-    SetWindowPos(m_hwnd, HWND_TOPMOST, cur_x, cur_y, width, height, flags);
+    SelectObject(dc, previous);
+    DeleteDC(dc);
 }
 
 void SummaryOverlay::StartForegroundWatch() {
@@ -435,20 +445,17 @@ void SummaryOverlay::EnsureTopmost(bool force) {
     }
 }
 
-void SummaryOverlay::Render() {
-    if (!m_hwnd) return;
-
-    const RECT bounds = GetSummaryOverlayRect();
+HBITMAP SummaryOverlay::Render(const RECT& bounds) {
     const int width = bounds.right - bounds.left;
     const int height = bounds.bottom - bounds.top;
 
     HDC hdcScreen = GetDC(nullptr);
-    if (!hdcScreen) return;
+    if (!hdcScreen) return nullptr;
 
     HDC hdcMem = CreateCompatibleDC(hdcScreen);
     if (!hdcMem) {
         ReleaseDC(nullptr, hdcScreen);
-        return;
+        return nullptr;
     }
 
     BITMAPINFO bmi = {};
@@ -464,7 +471,7 @@ void SummaryOverlay::Render() {
     if (!hBitmap || !pBits) {
         DeleteDC(hdcMem);
         ReleaseDC(nullptr, hdcScreen);
-        return;
+        return nullptr;
     }
     HGDIOBJ hOldBmp = SelectObject(hdcMem, hBitmap);
     HGDIOBJ hOldFont = (HGDIOBJ)GetCurrentObject(hdcMem, OBJ_FONT);
@@ -573,24 +580,6 @@ void SummaryOverlay::Render() {
         m_dump_path.clear();
     }
 
-    // Apply per-pixel alpha blending to layered window with synchronized screen position
-    float progress = m_anim_t;
-    if (progress < 0.0f) progress = 0.0f;
-    if (progress > 1.0f) progress = 1.0f;
-    float ease_factor = (m_anim_state == OverlayAnimState::SlidingIn || m_anim_state == OverlayAnimState::Visible)
-                            ? (1.0f - std::pow(1.0f - progress, 3.0f))
-                            : std::pow(progress, 2.0f);
-    int cur_x = bounds.right - (int)(width * ease_factor);
-    int cur_y = bounds.top;
-
-    POINT ptZero = { 0, 0 };
-    POINT ptDst = { cur_x, cur_y };
-    SIZE sz = { width, height };
-    BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    if (!UpdateLayeredWindow(m_hwnd, hdcScreen, &ptDst, &sz, hdcMem, &ptZero, RGB(0, 0, 0), &blend, ULW_ALPHA)) {
-        LogDiagnostic("summary", "UpdateLayeredWindow failed; error=" + std::to_string(GetLastError()));
-    }
-
     // Cleanup GDI objects
     if (hOldFont) {
         SelectObject(hdcMem, hOldFont);
@@ -605,9 +594,9 @@ void SummaryOverlay::Render() {
     DeleteObject(fonts.hFontRotated);
 
     SelectObject(hdcMem, hOldBmp);
-    DeleteObject(hBitmap);
     DeleteDC(hdcMem);
     ReleaseDC(nullptr, hdcScreen);
+    return hBitmap;
 }
 
 } // namespace sc2

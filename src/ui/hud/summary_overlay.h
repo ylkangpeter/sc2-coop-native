@@ -39,7 +39,8 @@ private:
     SummaryOverlay() = default;
     ~SummaryOverlay() = default;
 
-    void Render();
+    HBITMAP Render(const RECT& bounds);
+    void ClearBitmap();
     void StartForegroundWatch();
     void StopForegroundWatch();
     void EnsureTopmost(bool force = false);
@@ -50,6 +51,8 @@ private:
 
     HINSTANCE m_hInstance = nullptr;
     HWND m_hwnd = nullptr;
+    HBITMAP m_bitmap = nullptr;
+    RECT m_bounds{};
     HWINEVENTHOOK m_foreground_hook = nullptr;
     bool m_topmost_message_pending = false;
     float m_topmost_check_elapsed = 0.0f;
