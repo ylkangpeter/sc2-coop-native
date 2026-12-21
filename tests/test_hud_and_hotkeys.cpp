@@ -1,5 +1,7 @@
 #include <iostream>
 #include <cassert>
+#include <ctime>
+#include "../src/utils/win32_utils.h"
 #include "../src/ui/hud/summary_overlay.h"
 #include "../src/ui/hud/ally_toast.h"
 #include "../src/utils/hotkey_manager.h"
@@ -101,6 +103,36 @@ int main() {
     assert(!toast.IsActive());
     std::cout << "[OK] AllyToastWindow auto-dismissed on timer expiration.\n";
 
+    auto history = sc2::Database::Instance().LiveAllyHistory("MyPlayer", "AllyPro", 0);
+    assert(history.total_games == 2 && history.winrate == 50);
+    history.last_played_mtime = std::time(nullptr) - 90000;
+    history.note = "Test note";
+    toast.ShowLiveAlly(history);
+    assert(toast.IsActive());
+    HWND window = FindWindowExW(nullptr, nullptr, L"SC2AllyToastClass", nullptr);
+    while (window && GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId())
+        window = FindWindowExW(nullptr, window, L"SC2AllyToastClass", nullptr);
+    RECT toast_rect{};
+    assert(window && GetWindowRect(window, &toast_rect));
+    HWND game = sc2::Win32Utils::FindStarCraftIIWindow();
+    MONITORINFO monitor{sizeof(monitor)};
+    assert(GetMonitorInfoW(MonitorFromWindow(game, MONITOR_DEFAULTTOPRIMARY), &monitor));
+    RECT area = monitor.rcMonitor;
+    if (game && !IsIconic(game)) {
+        RECT client{}, visible{};
+        GetClientRect(game, &client);
+        MapWindowPoints(game, nullptr, reinterpret_cast<POINT*>(&client), 2);
+        if (IntersectRect(&visible, &client, &area)) area = visible;
+    }
+    const int center_x = (toast_rect.left + toast_rect.right) / 2 - area.left;
+    const int center_y = (toast_rect.top + toast_rect.bottom) / 2 - area.top;
+    assert(std::abs(center_x - (area.right - area.left) / 2) <= 1);
+    assert(std::abs(center_y - (area.bottom - area.top) / 3) <= 1);
+    std::cout << "[OK] Toast " << toast_rect.right - toast_rect.left << "x" << toast_rect.bottom - toast_rect.top
+              << " centered at " << center_x << "," << center_y << " in "
+              << area.right - area.left << "x" << area.bottom - area.top << "\n";
+    toast.Update(sc2::AppState::Instance().hud_duration_seconds + 1.0f);
+    assert(!toast.IsActive());
     toast.Shutdown();
     std::cout << "[OK] AllyToastWindow shutdown successfully.\n";
 

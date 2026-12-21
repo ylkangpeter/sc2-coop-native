@@ -1,4 +1,8 @@
 #include "database.h"
+#include "../replay/player_identity.h"
+#include "../utils/win32_utils.h"
+#include <set>
+#include <algorithm>
 #include "sqlite_raii.h"
 #include <sqlite3.h>
 #include <iostream>
@@ -138,6 +142,81 @@ std::vector<PlayerRecord> Database::QueryPlayers(const std::string& search_filte
     }
 
     return players;
+}
+
+// The client reports two names but no account IDs. Use the replay owner to
+// identify our slot, and count only matches where the other slot was the ally.
+PlayerRecord Database::LiveAllyHistory(const std::string& first, const std::string& second, int64_t session_start) {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (!m_db || first.empty() || second.empty()) return {};
+    SqliteStmt rows(m_db, R"(
+        SELECT replay_owner_is_p2(file_path, p1_handle, p2_handle),
+               p1_name, p2_name, p1_apm, p2_apm, p1_handle, p2_handle, region, result, file_mtime
+        FROM replays
+    )");
+    if (!rows.IsValid()) return {};
+    struct Match {
+        std::string region, key, result;
+        int apm;
+        int64_t played;
+    };
+    struct Candidate {
+        std::string name;
+        int owned = 0;
+        std::set<std::string> regions, session_regions;
+        std::vector<Match> matches;
+    };
+    Candidate candidates[] = {{first}, {second}};
+    while (rows.Step() == SQLITE_ROW) {
+        int owner = rows.ColumnInt(0);
+        int ally = 1 - owner;
+        auto me = Win32Utils::CleanPlayerName(rows.ColumnText(1 + owner));
+        auto other = Win32Utils::CleanPlayerName(rows.ColumnText(1 + ally));
+        auto region = rows.ColumnText(7);
+        if (region == "Global" || region == "-") region.clear();
+        for (auto& c : candidates) {
+            if (c.name == me) {
+                ++c.owned;
+                if (!region.empty()) {
+                    c.regions.insert(region);
+                    if (session_start > 0 && rows.ColumnInt64(9) >= session_start)
+                        c.session_regions.insert(region);
+                }
+            }
+            if (c.name == other) {
+                auto key = ReplayPlayerKey(region, rows.ColumnText(1 + ally), rows.ColumnText(5 + ally));
+                c.matches.push_back({region, key, rows.ColumnText(8), rows.ColumnInt(3 + ally), rows.ColumnInt64(9)});
+            }
+        }
+    }
+    if (first != second && candidates[0].owned == candidates[1].owned) return {};
+    int local = candidates[1].owned > candidates[0].owned ? 1 : 0;
+    const auto& me = candidates[local];
+    const auto& ally = candidates[1 - local];
+    const auto& regions = me.session_regions.empty() ? me.regions : me.session_regions;
+    PlayerRecord result;
+    result.name = ally.name;
+    if (regions.size() == 1) result.region = *regions.begin();
+    std::set<std::string> keys;
+    int64_t apm = 0;
+    for (const auto& m : ally.matches) {
+        if (!result.region.empty() && result.region != m.region) continue;
+        result.last_played_mtime = std::max(result.last_played_mtime, m.played);
+        ++result.total_games;
+        result.wins += m.result == "Victory";
+        result.losses += m.result == "Defeat";
+        apm += m.apm;
+        keys.insert(m.key);
+    }
+    int decided = result.wins + result.losses;
+    if (decided) result.winrate = 100.0 * result.wins / decided;
+    if (result.total_games) result.median_apm = int((apm + result.total_games / 2) / result.total_games);
+    if (keys.size() == 1) {
+        result.note = GetPlayerNote(result.name, *keys.begin());
+        if (result.note.empty() && ally.matches.size() == size_t(result.total_games))
+            result.note = GetPlayerNote(result.name);
+    }
+    return result;
 }
 
 bool Database::SetPlayerNote(const std::string& player_name, const std::string& note,

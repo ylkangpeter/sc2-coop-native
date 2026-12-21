@@ -89,7 +89,7 @@ void TabStats::Render(AppState& state) {
         if (is_active) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.45f, 0.85f, 1.0f));
         }
-        if (ImGui::Button(label, ImVec2(0, 28))) {
+        if (ImGui::Button(label, ImVec2(0, std::max(28.0f, ImGui::GetFrameHeight())))) {
             s_sub_tab = tab_idx;
         }
         if (is_active) {
@@ -113,6 +113,10 @@ void TabStats::Render(AppState& state) {
         ImGui::Spacing();
     }
 
+    // Allow the page to scroll before the table or chart collapses to zero height.
+    const auto pane_height = [] {
+        return std::max(8 * ImGui::GetFrameHeightWithSpacing(), ImGui::GetContentRegionAvail().y);
+    };
     if (s_sub_tab == 0) {
         // --- Maps Tab ---
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s", TR("Map Clear Times & Winrates"));
@@ -120,10 +124,10 @@ void TabStats::Render(AppState& state) {
 
         float avail_w = ImGui::GetContentRegionAvail().x;
         float preview_w = std::clamp(avail_w * 0.32f, 280.0f, 360.0f);
-        float table_w = avail_w - preview_w - ImGui::GetStyle().ItemSpacing.x;
+        float table_w = std::max(200.0f, avail_w - preview_w - ImGui::GetStyle().ItemSpacing.x);
 
         // Left Pane: Maps Table
-        ImGui::BeginChild("MapsTablePane", ImVec2(table_w, 0), false);
+        ImGui::BeginChild("MapsTablePane", ImVec2(table_w, pane_height()), false);
         const ImGuiTableFlags table_flags = ImGuiTableFlags_RowBg |
                                             ImGuiTableFlags_BordersOuter |
                                             ImGuiTableFlags_BordersInnerH |
@@ -171,7 +175,7 @@ void TabStats::Render(AppState& state) {
 
         // Right side: Fastest map thumbnail preview
         ImGui::SameLine();
-        ImGui::BeginChild("MapPreviewPane", ImVec2(0, 0), true);
+        ImGui::BeginChild("MapPreviewPane", ImVec2(preview_w, pane_height()), true);
         if (!summary.maps.empty()) {
             ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s", TR("Most Played Map:"));
             ImGui::Text("%s (%d %s)", TR(summary.maps[0].map_name.c_str()),
@@ -202,7 +206,7 @@ void TabStats::Render(AppState& state) {
         float half_w = (avail_w - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 
         // Left Table: Difficulty
-        ImGui::BeginChild("DiffChild", ImVec2(half_w, 0), false);
+        ImGui::BeginChild("DiffChild", ImVec2(half_w, pane_height()), false);
         ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", TR("Difficulty Breakdown"));
         ImGui::Spacing();
 
@@ -260,7 +264,7 @@ void TabStats::Render(AppState& state) {
 
         // Right Table: Regions
         ImGui::SameLine();
-        ImGui::BeginChild("RegionChild", ImVec2(0, 0), false);
+        ImGui::BeginChild("RegionChild", ImVec2(0, pane_height()), false);
         ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", TR("Region Breakdown"));
         ImGui::Spacing();
 
@@ -297,7 +301,7 @@ void TabStats::Render(AppState& state) {
         float avail_w = ImGui::GetContentRegionAvail().x;
         float left_w = (avail_w - ImGui::GetStyle().ItemSpacing.x) * 0.52f;
 
-        ImGui::BeginChild("MyComTablePane", ImVec2(left_w, 0), false);
+        ImGui::BeginChild("MyComTablePane", ImVec2(left_w, pane_height()), false);
         const float commander_inner_width = std::max(650.0f, ImGui::GetContentRegionAvail().x);
         if (ImGui::BeginTable("MyComTable", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Resizable, ImVec2(0, 0), commander_inner_width)) {
             ImGui::TableSetupColumn(TR("Commander"), ImGuiTableColumnFlags_WidthStretch);
@@ -349,7 +353,7 @@ void TabStats::Render(AppState& state) {
 
         // Chart on right
         ImGui::SameLine();
-        ImGui::BeginChild("MyComChartPane", ImVec2(0, 0), false);
+        ImGui::BeginChild("MyComChartPane", ImVec2(0, pane_height()), false);
         if (ImPlot::BeginPlot(TR("Games per Commander"), ImVec2(-1, -1))) {
             std::vector<double> x, y;
             std::vector<const char*> labels;
@@ -375,7 +379,7 @@ void TabStats::Render(AppState& state) {
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s", TR("Allied Commander Statistics & Synergy"));
         ImGui::Spacing();
 
-        ImGui::BeginChild("AllyComPane", ImVec2(0, 0), false);
+        ImGui::BeginChild("AllyComPane", ImVec2(0, pane_height()), false);
         if (ImGui::BeginTable("AllyComTable", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable)) {
             ImGui::TableSetupColumn(TR("Allied Commander"), ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn(TR("Games"), ImGuiTableColumnFlags_WidthFixed, 65.0f);
@@ -419,12 +423,12 @@ void TabStats::Render(AppState& state) {
         // --- Career Summary Tab ---
         const float available_width = ImGui::GetContentRegionAvail().x;
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
-        const float card_width = std::min(180.0f, available_width);
+        const float card_width = std::min(std::max(180.0f, 12 * ImGui::GetFontSize()), available_width);
         const int columns = std::clamp(static_cast<int>((available_width + spacing) / (card_width + spacing)), 1, 5);
         int index = 0;
         auto card = [&](const char* id, const char* label, const ImVec4& color, const char* format, auto value) {
             if (index++ % columns != 0) ImGui::SameLine();
-            ImGui::BeginChild(id, ImVec2(card_width, 90), true);
+            ImGui::BeginChild(id, ImVec2(card_width, std::max(90.0f, 3 * ImGui::GetTextLineHeightWithSpacing())), true);
             ImGui::TextDisabled("%s", label);
             ImGui::TextColored(color, format, value);
             ImGui::EndChild();
@@ -448,7 +452,9 @@ void TabStats::Render(AppState& state) {
         card("CardShortestTime", TR("SHORTEST GAME"), time_color, "%s", shortest_time.c_str());
 
         ImGui::Spacing();
+        ImPlot::PushStyleVar(ImPlotStyleVar_PlotMinSize, ImVec2(200, 10 * ImGui::GetFrameHeight()));
         career_chart.Render();
+        ImPlot::PopStyleVar();
     }
 }
 

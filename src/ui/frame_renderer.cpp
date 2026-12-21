@@ -41,8 +41,7 @@ void FrameRenderer::RenderFrame() {
                                           ImGuiWindowFlags_NoMove |
                                           ImGuiWindowFlags_NoBringToFrontOnFocus |
                                           ImGuiWindowFlags_NoNavFocus |
-                                          ImGuiWindowFlags_NoScrollbar |
-                                          ImGuiWindowFlags_NoScrollWithMouse |
+                                          ImGuiWindowFlags_HorizontalScrollbar |
                                           ImGuiWindowFlags_NoSavedSettings;
 
     ImGui::Begin("MainWindow", nullptr, window_flags);
@@ -54,8 +53,16 @@ void FrameRenderer::RenderFrame() {
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(ImVec4(0.0f, 0.75f, 1.0f, 1.0f), "SC2 CO-OP NATIVE");
     ImGui::SameLine();
-    ImGui::TextDisabled("v1.0.34");
-    ImGui::SameLine(0, 16.0f);
+    ImGui::TextDisabled("v1.0.35");
+    // Move the navigation to its own row when the title and tabs cannot fit together.
+    const auto& style = ImGui::GetStyle();
+    float tabs_width = 4 * style.ItemSpacing.x;
+    for (auto label : {"Games", "Players", "Weeklies", "Statistics", "Settings"})
+        tabs_width += ImGui::CalcTextSize(TR(label)).x + 2 * style.FramePadding.x;
+    auto fits = [&](float width) {
+        return ImGui::GetItemRectMax().x + width <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    };
+    if (fits(16 + tabs_width)) ImGui::SameLine(0, 16.0f);
 
     // Tab Buttons
     auto TabBtn = [&](const char* label, int tab_idx) {
@@ -81,13 +88,15 @@ void FrameRenderer::RenderFrame() {
     ImGui::SameLine();
     TabBtn(TR("Settings"), 0);
 
-    // Separator between navigation tabs and action floating HUD toggle
-    ImGui::SameLine(0, 14.0f);
-    ImGui::TextDisabled("|");
-    ImGui::SameLine(0, 14.0f);
+    bool overlay_active = SummaryOverlay::Instance().IsActive();
+    std::string sum_btn_label = std::string(overlay_active ? "◆ " : "◇ ") + TR("Summary Overlay") + " [" + HotkeyManager::FormatHotkey(state.hotkey_summary_mod, state.hotkey_summary_vk) + "]";
+    if (fits(28 + ImGui::CalcTextSize("|").x + ImGui::CalcTextSize(sum_btn_label.c_str()).x + 2 * style.FramePadding.x)) {
+        ImGui::SameLine(0, 14.0f);
+        ImGui::TextDisabled("|");
+        ImGui::SameLine(0, 14.0f);
+    }
 
     // Summary Overlay action button
-    bool overlay_active = SummaryOverlay::Instance().IsActive();
     if (overlay_active) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.45f, 0.50f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.55f, 0.60f, 1.0f));
@@ -103,7 +112,6 @@ void FrameRenderer::RenderFrame() {
     }
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
 
-    std::string sum_btn_label = std::string(overlay_active ? "◆ " : "◇ ") + TR("Summary Overlay") + " [" + HotkeyManager::FormatHotkey(state.hotkey_summary_mod, state.hotkey_summary_vk) + "]";
     if (ImGui::Button(sum_btn_label.c_str())) {
         SummaryOverlay::Instance().Toggle();
     }
@@ -157,15 +165,21 @@ void FrameRenderer::RenderFrame() {
     ImGui::Separator();
     ImGui::Spacing();
 
-    // Render Active Tab
-    switch (state.active_tab) {
-        case 0: TabSettings::Render(state); break;
-        case 1: TabGames::Render(state); break;
-        case 2: TabPlayers::Render(state); break;
-        case 3: TabWeeklies::Render(state); break;
-        case 4: TabStats::Render(state); break;
-        default: break;
+    // Keep navigation fixed and preserve a separate scroll position per page.
+    ImGui::PushID(state.active_tab);
+    if (ImGui::BeginChild("TabContent", ImVec2(0, 0), ImGuiChildFlags_None,
+                          ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground)) {
+        switch (state.active_tab) {
+            case 0: TabSettings::Render(state); break;
+            case 1: TabGames::Render(state); break;
+            case 2: TabPlayers::Render(state); break;
+            case 3: TabWeeklies::Render(state); break;
+            case 4: TabStats::Render(state); break;
+            default: break;
+        }
     }
+    ImGui::EndChild();
+    ImGui::PopID();
 
     // Render Modals
     ModalGameDetail::Render(state);

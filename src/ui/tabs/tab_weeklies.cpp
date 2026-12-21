@@ -51,8 +51,9 @@ void TabWeeklies::Render(AppState& state) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 6.0f));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.15f, 0.20f, 0.95f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.25f, 0.50f, 0.85f, 0.7f));
-    float banner_h = ImGui::GetFrameHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y + 16.0f;
-    if (ImGui::BeginChild("CurrentWeeklyBanner", ImVec2(0, banner_h), true)) {
+    if (ImGui::BeginChild("CurrentWeeklyBanner", ImVec2(0, 0),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
+                          ImGuiWindowFlags_HorizontalScrollbar)) {
         ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.5f, 1.0f), "%s", TR("Active Weekly Mutation"));
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), I18n::GetFormat("Week_Format", "Week #%d: %s"), curr_wm.week_number, TR(curr_wm.title));
@@ -62,10 +63,8 @@ void TabWeeklies::Render(AppState& state) {
         const char* locate_label = TR("Locate Active Week");
         float locate_w = std::max(140.0f, ImGui::CalcTextSize(locate_label).x + ImGui::GetStyle().FramePadding.x * 2.0f + 16.0f);
         float locate_x = ImGui::GetWindowWidth() - locate_w - ImGui::GetStyle().WindowPadding.x - 8.0f;
-        if (locate_x > ImGui::GetCursorPosX()) {
+        if (locate_x > ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetScrollX()) {
             ImGui::SameLine(locate_x);
-        } else {
-            ImGui::SameLine();
         }
         if (ImGui::Button(locate_label, ImVec2(locate_w, ImGui::GetFrameHeight()))) {
             s_locate_target_week = curr_wm.week_number;
@@ -86,10 +85,8 @@ void TabWeeklies::Render(AppState& state) {
 
         float score_tier_w = 240.0f;
         float st_x = ImGui::GetWindowWidth() - score_tier_w - ImGui::GetStyle().WindowPadding.x - 8.0f;
-        if (st_x > ImGui::GetCursorPosX()) {
+        if (st_x > ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetScrollX()) {
             ImGui::SameLine(st_x);
-        } else {
-            ImGui::SameLine();
         }
         if (curr_wm.score >= 0) {
             ImGui::Text("%s", TR("Score: "));
@@ -130,13 +127,15 @@ void TabWeeklies::Render(AppState& state) {
     std::string search_term = s_search_buf;
     for (auto& c : search_term) c = tolower(c);
 
-    const ImGuiTableFlags table_flags = ImGuiTableFlags_ScrollY |
+    const ImGuiTableFlags table_flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
                                         ImGuiTableFlags_RowBg |
                                         ImGuiTableFlags_BordersOuter |
                                         ImGuiTableFlags_BordersInnerH |
                                         ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings;
 
-    if (ImGui::BeginTable("WeekliesTable", 12, table_flags, ImVec2(0, 0))) {
+    const float table_height = std::max(4 * ImGui::GetFrameHeightWithSpacing(), ImGui::GetContentRegionAvail().y);
+    const float inner_width = std::max(1150.0f, ImGui::GetContentRegionAvail().x);
+    if (ImGui::BeginTable("WeekliesTable", 12, table_flags, ImVec2(0, table_height), inner_width)) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(TR("Week"), ImGuiTableColumnFlags_WidthFixed, 45.0f);
         ImGui::TableSetupColumn(TR("Rotation"), ImGuiTableColumnFlags_WidthFixed, 95.0f);

@@ -203,6 +203,8 @@ public:
                                           int limit, int offset,
                                           int& out_total_count, const std::string& player_key = {});
 
+    PlayerRecord LiveAllyHistory(const std::string& first, const std::string& second, int64_t session_start);
+
     // Player Notes
     bool SetPlayerNote(const std::string& player_name, const std::string& note,
                        const std::string& player_key = {});

@@ -1,4 +1,6 @@
 #include "ui_manager.h"
+#include "../replay/live_game.h"
+#include <future>
 #include "frame_renderer.h"
 #include "../app_state.h"
 #include "../i18n/i18n.h"
@@ -336,9 +338,6 @@ void UIManager::ProcessPendingMatches() {
         if (state.auto_show_summary) {
             SummaryOverlay::Instance().ShowMatch(m.record, m.is_best_time, (float)state.hud_duration_seconds, true);
         }
-        if (state.show_ally_hud) {
-            AllyToastWindow::Instance().ShowAllyInfo(m.record, (float)state.hud_duration_seconds);
-        }
     }
 }
 
@@ -381,7 +380,7 @@ bool UIManager::Init(HINSTANCE hInstance, int nCmdShow) {
     int win_x = mi.rcWork.left + (mon_w - win_w) / 2;
     int win_y = mi.rcWork.top + (mon_h - win_h) / 2;
 
-    m_hwnd = CreateWindowW(m_wc.lpszClassName, L"StarCraft II Co-op Native v1.0.34",
+    m_hwnd = CreateWindowW(m_wc.lpszClassName, L"StarCraft II Co-op Native v1.0.35",
                            WS_OVERLAPPEDWINDOW, win_x, win_y, win_w, win_h,
                            nullptr, nullptr, m_wc.hInstance, nullptr);
 
@@ -474,6 +473,9 @@ void UIManager::Run() {
 
     auto last_frame_time = std::chrono::steady_clock::now();
 
+    LiveGame live;
+    std::future<PlayerRecord> poll;
+    auto next_poll = last_frame_time;
     while (msg.message != WM_QUIT && !state.quit_requested) {
         if (PeekMessageW(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
             TranslateMessage(&msg);
@@ -489,6 +491,16 @@ void UIManager::Run() {
         ProcessPendingMatches();
         SummaryOverlay::Instance().Update(dt);
         AllyToastWindow::Instance().Update(dt);
+
+        if (poll.valid() && poll.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            auto ally = poll.get();
+            if (state.show_ally_hud && !ally.name.empty())
+                AllyToastWindow::Instance().ShowLiveAlly(ally);
+        }
+        if (state.show_ally_hud && !poll.valid() && now >= next_poll) {
+            next_poll = now + std::chrono::seconds(1);
+            poll = std::async(std::launch::async, &LiveGame::Poll, &live);
+        }
 
         if (m_minimized || (m_hwnd && !IsWindowVisible(m_hwnd))) {
             MsgWaitForMultipleObjectsEx(0, nullptr, 25, QS_ALLINPUT, MWMO_INPUTAVAILABLE);

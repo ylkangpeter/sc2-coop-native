@@ -35,7 +35,9 @@ void TabSettings::Render(AppState& state) {
     }
 
     ImGui::Spacing();
+    ImGui::PushTextWrapPos();
     ImGui::TextDisabled("%s", TR("Settings_Subtitle"));
+    ImGui::PopTextWrapPos();
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
@@ -118,15 +120,15 @@ void TabSettings::Render(AppState& state) {
             state.StopScan();
         }
     } else {
-        if (ImGui::Button(TR("Rescan Library Now"), ImVec2(0, 28))) {
+        if (ImGui::Button(TR("Rescan Library Now"), ImVec2(0, std::max(28.0f, ImGui::GetFrameHeight())))) {
             state.StartScanAsync(false);
         }
         ImGui::SameLine();
-        if (ImGui::Button(TR("Re-parse All Replays"), ImVec2(0, 28))) {
+        if (ImGui::Button(TR("Re-parse All Replays"), ImVec2(0, std::max(28.0f, ImGui::GetFrameHeight())))) {
             state.StartScanAsync(true);
         }
         ImGui::SameLine();
-        if (ImGui::Button(TR("Export Database to JSON"), ImVec2(0, 28))) {
+        if (ImGui::Button(TR("Export Database to JSON"), ImVec2(0, std::max(28.0f, ImGui::GetFrameHeight())))) {
             Database::Instance().DumpAllToJson("replay_data_dump.json");
             ShellExecuteW(nullptr, L"open", L"explorer.exe", L"/select,replay_data_dump.json", nullptr, SW_SHOWNORMAL);
         }
@@ -156,7 +158,7 @@ void TabSettings::Render(AppState& state) {
         ImGui::SameLine();
         ImGui::Text("%s (%s)", TR(state.session_random_commander.c_str()), TR(state.session_random_prestige.c_str()));
     }
-    if (ImGui::Button(TR("Toggle Summary Preview"), ImVec2(0, 28))) {
+    if (ImGui::Button(TR("Toggle Summary Preview"), ImVec2(0, std::max(28.0f, ImGui::GetFrameHeight())))) {
         auto& summary = SummaryOverlay::Instance();
         if (summary.IsActive()) summary.Hide();
         else summary.ShowPreview();
@@ -168,7 +170,7 @@ void TabSettings::Render(AppState& state) {
         state.SaveSettings();
     }
     ImGui::Indent(24.0f);
-    if (ImGui::Button(TR("Toggle Ally Toast Preview"), ImVec2(0, 28))) {
+    if (ImGui::Button(TR("Toggle Ally Toast Preview"), ImVec2(0, std::max(28.0f, ImGui::GetFrameHeight())))) {
         AllyToastWindow::Instance().Toggle();
     }
     ImGui::Unindent(24.0f);
@@ -198,10 +200,13 @@ void TabSettings::Render(AppState& state) {
     // 4. Global Hotkeys Section (Customizable, NO F10/F11 defaults)
     ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", TR("Global System Hotkeys (In-Game & Desktop)"));
     ImGui::Spacing();
+    ImGui::PushTextWrapPos();
     ImGui::TextDisabled("%s", TR("Hotkey_Description"));
+    ImGui::PopTextWrapPos();
     ImGui::Spacing();
 
-    if (ImGui::BeginTable("HotkeysTable", 2, ImGuiTableFlags_SizingStretchProp)) {
+    const float hotkey_width = std::max(ImGui::GetContentRegionAvail().x, 45 * ImGui::GetFontSize());
+    if (ImGui::BeginTable("HotkeysTable", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(hotkey_width, 0))) {
         ImGui::TableSetupColumn(TR("Action"), ImGuiTableColumnFlags_WidthStretch, 0.45f);
         ImGui::TableSetupColumn(TR("Hotkey"), ImGuiTableColumnFlags_WidthStretch, 0.55f);
 
@@ -226,7 +231,7 @@ void TabSettings::Render(AppState& state) {
 
             std::string btn_id = btn_label + "##HKBtn" + std::to_string(action_id);
             float btn_w = std::max(200.0f, ImGui::CalcTextSize(btn_label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f + 16.0f);
-            if (ImGui::Button(btn_id.c_str(), ImVec2(btn_w, 28))) {
+            if (ImGui::Button(btn_id.c_str(), ImVec2(btn_w, std::max(28.0f, ImGui::GetFrameHeight())))) {
                 if (is_pushed) {
                     HotkeyManager::Instance().StopRecording();
                 } else {
@@ -252,7 +257,7 @@ void TabSettings::Render(AppState& state) {
     }
 
     ImGui::Spacing();
-    if (ImGui::Button(TR("Reset Default Hotkeys"), ImVec2(0, 28))) {
+    if (ImGui::Button(TR("Reset Default Hotkeys"), ImVec2(0, std::max(28.0f, ImGui::GetFrameHeight())))) {
         state.hotkey_summary_mod = MOD_CONTROL | MOD_SHIFT;
         state.hotkey_summary_vk = 'H';
         state.hotkey_ally_mod = MOD_CONTROL | MOD_ALT;
@@ -292,8 +297,10 @@ void TabSettings::Render(AppState& state) {
     ImGui::Spacing();
 
     // 6. About & Version Info
-    ImGui::TextDisabled("StarCraft II Co-op Native v1.0.34 (DirectX 11 + Dear ImGui + SQLite3)");
+    ImGui::TextDisabled("StarCraft II Co-op Native v1.0.35 (DirectX 11 + Dear ImGui + SQLite3)");
+    ImGui::PushTextWrapPos();
     ImGui::TextDisabled("%s", TR("About_Description"));
+    ImGui::PopTextWrapPos();
 }
 
 } // namespace sc2

@@ -2,10 +2,12 @@
 
 #include <windows.h>
 #include <string>
+#include <cstdint>
 
 namespace sc2 {
 
 struct ReplayRecord;
+struct PlayerRecord;
 
 class AllyToastWindow {
 public:
@@ -15,7 +17,9 @@ public:
     void Shutdown();
 
     void ShowAllyInfo(const ReplayRecord& replay, float duration = 10.0f);
+    void ShowLiveAlly(const PlayerRecord& player);
     void ShowTestToast();
+    static std::string FormatLastPlayed(int64_t played, int64_t now);
     void Hide();
     void Toggle();
     void Refresh();
@@ -38,7 +42,8 @@ private:
 
     std::string m_ally_name;
     int m_total_games = 0;
-    int m_wins = 0;
+    std::string m_scope;
+    int64_t m_last_played = 0;
     double m_winrate = 0.0;
     int m_apm = 0;
     std::string m_note;

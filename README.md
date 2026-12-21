@@ -32,8 +32,9 @@ However, running a full web runtime inside an overlay poses noticeable drawbacks
 ## ✨ Features
 
 ### 1. In-Game Ally Toast (Reconnaissance)
-- Automatically triggers upon loading into a match.
-- Displays your ally's commander, prestige, level, mutator experience, historical win rate, and custom player notes.
+- Checks the local SC2 client at `127.0.0.1:6119/game` once per second while enabled. The toast appears once when the game clock advances during the first minute of a co-op match.
+- Identifies your slot from replay history and shows previous games, win rate, average APM, time since the last match together and notes. If neither name identifies the local player, the automatic toast is skipped.
+- Matches by name within the region inferred from this SC2 session's replays or a unique historical region for your name. Otherwise it combines all regions. Same-name accounts can be combined, so account notes are hidden when multiple accounts match.
 - Configurable display duration and auto-dismissal.
 
 ### 2. Post-Game Match Summary Overlay
@@ -90,11 +91,11 @@ However, running a full web runtime inside an overlay poses noticeable drawbacks
 
 ## 📥 Download & Usage
 
-1. Go to the [**Releases**](https://github.com/ylkangpeter/sc2-coop-native/releases) page and download `sc2-coop-native-v1.0.34-windows-x64.zip`.
+1. Go to the [**Releases**](https://github.com/ylkangpeter/sc2-coop-native/releases) page and download `sc2-coop-native-v1.0.35-windows-x64.zip`.
 2. Extract the archive anywhere on your PC (e.g. `D:\Tools\SC2_Coop_Native\`).
 3. Run `sc2_coop.exe`.
 4. Launch **StarCraft II** in **Windowed (Fullscreen)** or **Windowed** mode.
-5. The overlay will automatically detect newly saved replays and display ally toasts and post-game summaries!
+5. The ally toast appears at match start. Saving a replay triggers the separate post-game summary.
    - Press **`F11`** to open or close the main Dashboard.
 
 ---

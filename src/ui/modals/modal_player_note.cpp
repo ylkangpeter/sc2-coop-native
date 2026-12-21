@@ -5,6 +5,7 @@
 #include "../../replay/player_identity.h"
 
 #include <imgui.h>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -18,9 +19,10 @@ void ModalPlayerNote::Render(AppState& state) {
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(650, 520), ImGuiCond_Appearing);
+    const auto viewport = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(std::min(650.0f, viewport.x), std::min(520.0f, viewport.y)));
 
-    const ImGuiWindowFlags modal_flags = ImGuiWindowFlags_NoResize |
+    const ImGuiWindowFlags modal_flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_HorizontalScrollbar |
                                          ImGuiWindowFlags_NoSavedSettings;
 
     if (ImGui::BeginPopupModal(modal_title.c_str(), &state.show_note_modal, modal_flags)) {

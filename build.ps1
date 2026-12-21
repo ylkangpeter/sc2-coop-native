@@ -4,7 +4,7 @@ param(
     [string]$TestFilter = '',
     [switch]$Package,
     [switch]$PackageOnly,
-    [string]$Version = 'v1.0.34',
+    [string]$Version = 'v1.0.35',
     [string]$CompilerBin = '',
     [string]$OutputDirectory = 'dist/sc2_coop',
     [switch]$Clean
@@ -101,7 +101,7 @@ $ar = Join-Path $bin 'llvm-ar.exe'
 $windres = Join-Path $bin 'x86_64-w64-mingw32-windres.exe'
 $cxxFlags = @('-std=c++20','-O2','-D_WIN32_WINNT=0x0A00','-DUNICODE','-D_UNICODE','-DWIN32_LEAN_AND_MEAN','-DNOMINMAX',
     '-Isrc','-Ivendor','-Ivendor/imgui','-Ivendor/implot','-Ivendor/nlohmann','-Ivendor/stb','-Ivendor/sqlite3','-Ivendor/stormlib')
-$libraries = @('-ld3d11','-lbcrypt','-ld3dcompiler','-ldwmapi','-lole32','-lwindowscodecs','-lwininet','-limm32','-lgdi32','-lshell32','-luuid')
+$libraries = @('-ld3d11','-lbcrypt','-ld3dcompiler','-ldwmapi','-lole32','-lwindowscodecs','-lwininet','-lwinhttp','-limm32','-lgdi32','-lshell32','-luuid')
 $srcHeaders = Header-Time @('src','vendor')
 $vendorHeaders = Header-Time @('vendor')
 $testHeaders = Header-Time @('src','vendor','tests')
@@ -115,6 +115,7 @@ $sources = @(
     'src/db/stats_repository.cpp',
     'src/db/weekly_repository.cpp',
     'src/db/export_repository.cpp',
+    'src/replay/live_game.cpp',
     'src/replay/mpq_reader.cpp',
     'src/replay/s2_decoder.cpp',
     'src/replay/details_decoder.cpp',

@@ -120,7 +120,8 @@ void TabGames::Render(AppState& state) {
                                         ImGuiTableFlags_NoSavedSettings;
 
     float footer_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 12.0f;
-    float table_height = ImGui::GetContentRegionAvail().y - footer_h;
+    float table_height = std::max(4 * ImGui::GetFrameHeightWithSpacing(),
+                                  ImGui::GetContentRegionAvail().y - footer_h);
     const float inner_width = std::max(1680.0f, ImGui::GetContentRegionAvail().x);
     if (ImGui::BeginTable("GamesTable", 14, table_flags, ImVec2(0, table_height), inner_width)) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -352,10 +353,8 @@ void TabGames::Render(AppState& state) {
                       ImGui::CalcTextSize(TR("Next >")).x + ImGui::CalcTextSize(TR("Last >>")).x +
                       (ImGui::GetStyle().FramePadding.x * 2.0f * 4) + (ImGui::GetStyle().ItemSpacing.x * 3) + 20.0f;
     float page_avail = ImGui::GetContentRegionAvail().x;
-    if (page_avail > btn_bar_w) {
+    if (page_avail >= ImGui::GetItemRectSize().x + ImGui::GetStyle().ItemSpacing.x + btn_bar_w) {
         ImGui::SameLine(ImGui::GetCursorPosX() + page_avail - btn_bar_w);
-    } else {
-        ImGui::SameLine();
     }
 
     if (ImGui::Button(TR("<< First")) && s_current_page > 0) {

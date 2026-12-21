@@ -3,6 +3,7 @@
 #include "../../i18n/i18n.h"
 
 #include <imgui.h>
+#include <algorithm>
 
 namespace sc2 {
 
@@ -14,11 +15,10 @@ void ModalChatView::Render(AppState& state) {
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(620, 460), ImGuiCond_Appearing);
+    const auto viewport = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(std::min(620.0f, viewport.x), std::min(460.0f, viewport.y)));
 
-    // Prevent outer modal scrollbar with ImGuiWindowFlags_NoScrollbar
-    const ImGuiWindowFlags modal_flags = ImGuiWindowFlags_NoResize |
-                                         ImGuiWindowFlags_NoScrollbar |
+    const ImGuiWindowFlags modal_flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_HorizontalScrollbar |
                                          ImGuiWindowFlags_NoSavedSettings;
 
     if (ImGui::BeginPopupModal(modal_title.c_str(), &state.show_chat_modal, modal_flags)) {
@@ -55,7 +55,7 @@ void ModalChatView::Render(AppState& state) {
                 ImGui::SameLine();
                 ImGui::TextColored(name_col, "%s:", msg.player_name.c_str());
                 ImGui::SameLine();
-                ImGui::TextUnformatted(msg.text.c_str());
+                ImGui::TextWrapped("%s", msg.text.c_str());
             }
         }
         ImGui::EndChild();

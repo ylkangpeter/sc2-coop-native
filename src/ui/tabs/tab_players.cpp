@@ -6,6 +6,7 @@
 #include "../../i18n/i18n.h"
 
 #include <imgui.h>
+#include <algorithm>
 #include <vector>
 
 namespace sc2 {
@@ -24,7 +25,7 @@ std::vector<PlayerRecord> TabPlayers::s_cached_players;
 
 void TabPlayers::Render(AppState& state) {
     // 1. Search Bar & Controls
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 420);
+    ImGui::SetNextItemWidth(std::max(150.0f, ImGui::GetContentRegionAvail().x - 420));
     bool search_changed = ImGui::InputTextWithHint("##SearchPlayers",
                              TR("Search_Players_Hint"),
                              state.players_search_buf, sizeof(state.players_search_buf));
@@ -104,7 +105,8 @@ void TabPlayers::Render(AppState& state) {
                                         ImGuiTableFlags_NoSavedSettings;
 
     float footer_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 12.0f;
-    float table_height = ImGui::GetContentRegionAvail().y - footer_h;
+    float table_height = std::max(4 * ImGui::GetFrameHeightWithSpacing(),
+                                  ImGui::GetContentRegionAvail().y - footer_h);
     const float available_width = ImGui::GetContentRegionAvail().x;
     const float inner_width = available_width > 820.0f ? available_width : 820.0f;
     if (ImGui::BeginTable("PlayersTable", 10, table_flags, ImVec2(0, table_height), inner_width)) {
@@ -208,10 +210,8 @@ void TabPlayers::Render(AppState& state) {
                       ImGui::CalcTextSize(TR("Next >")).x + ImGui::CalcTextSize(TR("Last >>")).x +
                       (ImGui::GetStyle().FramePadding.x * 2.0f * 4) + (ImGui::GetStyle().ItemSpacing.x * 3) + 20.0f;
     float page_avail = ImGui::GetContentRegionAvail().x;
-    if (page_avail > btn_bar_w) {
+    if (page_avail >= ImGui::GetItemRectSize().x + ImGui::GetStyle().ItemSpacing.x + btn_bar_w) {
         ImGui::SameLine(ImGui::GetCursorPosX() + page_avail - btn_bar_w);
-    } else {
-        ImGui::SameLine();
     }
 
     if (ImGui::Button(TR("<< First")) && s_current_page > 0) {

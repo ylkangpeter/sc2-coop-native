@@ -8,8 +8,7 @@
 #include <backends/imgui_impl_win32.h>
 
 #include <algorithm>
-#include <iomanip>
-#include <sstream>
+#include <ctime>
 
 namespace sc2 {
 
@@ -74,10 +73,34 @@ void AllyToastWindow::Shutdown() {
     }
 }
 
+std::string AllyToastWindow::FormatLastPlayed(int64_t played, int64_t now) {
+    if (played <= 0 || now < played) return {};
+    const bool zh = I18n::IsChinese();
+    int64_t remaining = now - played;
+    if (remaining < 60) return zh ? "上次合作  刚刚" : "Last played together  Just now";
+
+    std::string age;
+    auto unit = [&](int seconds, const char* cn, const char* en) {
+        const auto count = remaining / seconds;
+        remaining %= seconds;
+        if (!count) return;
+        if (!age.empty()) age += " ";
+        age += std::to_string(count);
+        age += zh ? cn : en;
+    };
+    unit(31557600, "年", "y");
+    unit(86400, "天", "d");
+    unit(3600, "小时", "h");
+    unit(60, "分钟", "m");
+    return zh ? "上次合作  " + age + "前" : "Last played together  " + age + " ago";
+}
+
 void AllyToastWindow::ShowAllyInfo(const ReplayRecord& replay, float duration) {
     const auto& ally = AppState::Instance().ReplayAlly(replay);
     if (ally.name.empty()) return;
 
+    m_scope = replay.region;
+    m_last_played = 0;
     m_ally_name = Win32Utils::CleanPlayerName(ally.name);
     const auto player_key = ReplayPlayerKey(replay.region, ally.name, ally.handle);
     auto& db = Database::Instance();
@@ -85,14 +108,13 @@ void AllyToastWindow::ShowAllyInfo(const ReplayRecord& replay, float duration) {
     const auto players = db.QueryPlayers("", "total_games", false, 1, 0, count, player_key);
     if (!players.empty()) {
         const auto& player = players.front();
+        m_last_played = player.last_played_mtime;
         m_total_games = player.total_games;
-        m_wins = player.wins;
         m_winrate = player.winrate;
         m_apm = player.median_apm;
         m_note = player.note;
     } else {
         m_total_games = 0;
-        m_wins = 0;
         m_winrate = 0.0;
         m_apm = 0;
         m_note = db.GetPlayerNote(ally.name, player_key);
@@ -105,11 +127,27 @@ void AllyToastWindow::ShowAllyInfo(const ReplayRecord& replay, float duration) {
     HotkeyManager::Instance().UpdateContext();
 }
 
+void AllyToastWindow::ShowLiveAlly(const PlayerRecord& player) {
+    m_last_played = player.last_played_mtime;
+    m_ally_name = player.name;
+    m_scope = (player.region.empty() ? std::string(TR("All regions")) : player.region) +
+              "  /  " + TR("Name match");
+    m_note = player.note;
+    m_total_games = player.total_games;
+    m_winrate = player.winrate;
+    m_apm = player.median_apm;
+    m_remaining_time = (float)AppState::Instance().hud_duration_seconds;
+    m_active = true;
+    Render();
+    HotkeyManager::Instance().UpdateContext();
+}
+
 void AllyToastWindow::ShowTestToast() {
+    m_scope = "CN";
+    m_last_played = std::time(nullptr) - 183300;
     m_ally_name = "KerriganPro";
     m_note = "Expert with Omega Worms & Mastery 90";
     m_total_games = 18;
-    m_wins = 16;
     m_winrate = 88.9;
     m_apm = 175;
     m_remaining_time = (float)AppState::Instance().hud_duration_seconds;
@@ -164,16 +202,25 @@ void AllyToastWindow::Render() {
 
     MONITORINFO mi = { sizeof(mi) };
     GetMonitorInfoW(hMon, &mi);
-    int mon_x = mi.rcMonitor.left;
-    int mon_y = mi.rcMonitor.top;
-    int mon_w = mi.rcMonitor.right - mi.rcMonitor.left;
-    int mon_h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    // Anchor to the playable area, including when SC2 is in a window.
+    RECT area = mi.rcMonitor;
+    RECT client{};
+    POINT origin{};
+    if (sc2_hwnd && !IsIconic(sc2_hwnd) && GetClientRect(sc2_hwnd, &client) &&
+        client.right > 0 && client.bottom > 0 && ClientToScreen(sc2_hwnd, &origin)) {
+        OffsetRect(&client, origin.x, origin.y);
+        RECT visible{};
+        if (IntersectRect(&visible, &client, &mi.rcMonitor)) area = visible;
+    }
+    const int area_w = area.right - area.left;
+    const int area_h = area.bottom - area.top;
+    const auto last = FormatLastPlayed(m_last_played, std::time(nullptr));
+    dpi_scale = std::min({dpi_scale, area_w / 980.0f, area_h / 720.0f});
+    const int width = int(940 * dpi_scale);
+    const int height = int((132 + (last.empty() ? 0 : 48) + (m_note.empty() ? 0 : 42)) * dpi_scale);
 
-    const int width = (int)(540 * dpi_scale);
-    const int height = (int)(76 * dpi_scale);
-
-    int win_x = mon_x + (mon_w - width) / 2;
-    int win_y = mon_y + (int)(mon_h * 0.05f); // Near top center
+    int win_x = area.left + (area_w - width) / 2;
+    int win_y = area.top + area_h / 3 - height / 2;
 
     HDC hdcScreen = GetDC(nullptr);
     if (!hdcScreen) return;
@@ -207,82 +254,66 @@ void AllyToastWindow::Render() {
     const auto& state = AppState::Instance();
     const int opacity_percent = std::clamp(state.toast_opacity_percent, 0, 100);
     const uint8_t alpha = static_cast<uint8_t>((255 * opacity_percent + 50) / 100);
-    uint8_t r_bg = 12, g_bg = 16, b_bg = 24;
+    uint8_t r_bg = 4, g_bg = 12, b_bg = 26;
     uint32_t premul_bg = (alpha << 24) |
                          ((uint8_t)((r_bg * alpha) / 255) << 16) |
                          ((uint8_t)((g_bg * alpha) / 255) << 8) |
                          ((uint8_t)((b_bg * alpha) / 255));
 
     const uint8_t border_alpha = state.toast_show_border ? alpha : 0;
-    uint8_t br = 46, bg = 204, bb = 113; // Emerald Glow border
+    uint8_t br = 45, bg = 245, bb = 202;
     uint32_t premul_border = (border_alpha << 24) |
                              ((uint8_t)((br * border_alpha) / 255) << 16) |
                              ((uint8_t)((bg * border_alpha) / 255) << 8) |
                              ((uint8_t)((bb * border_alpha) / 255));
 
+    const int edge = std::max(2, int(3 * dpi_scale));
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             bool is_border = state.toast_show_border &&
-                             (x <= 1 || x >= width - 2 || y <= 1 || y >= height - 2);
+                             (x < edge || x >= width - edge || y < edge || y >= height - edge);
             pixels[y * width + x] = is_border ? premul_border : premul_bg;
         }
     }
 
     SetBkMode(hdcMem, TRANSPARENT);
 
-    HFONT hFontBold = CreateFontW((int)(18 * dpi_scale), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei");
-    HFONT hFontSmall = CreateFontW((int)(14 * dpi_scale), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                   CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei");
-
-    int pad_x = (int)(16 * dpi_scale);
-    int mid_x = (int)(270 * dpi_scale);
-    int top_y1 = (int)(10 * dpi_scale);
-    int top_y2 = (int)(36 * dpi_scale);
-    int bot_y1 = (int)(38 * dpi_scale);
-    int bot_y2 = height - (int)(10 * dpi_scale);
-
-    bool is_zh = (state.language == 0 || state.language_code == "zh_CN");
-
-    // Line 1: Ally Name & Stats
-    HGDIOBJ hOldFont = nullptr;
-    if (hFontBold) {
-        hOldFont = SelectObject(hdcMem, hFontBold);
-    }
-    SetTextColor(hdcMem, RGB(46, 204, 113));
-    std::wstring ally_title = ToWide(TR("ALLY: ")) + ToWide(m_ally_name);
-    RECT rcTitle = { pad_x, top_y1, mid_x, top_y2 };
-    DrawTextW(hdcMem, ally_title.c_str(), -1, &rcTitle, DT_SINGLELINE | DT_VCENTER);
-
-    std::wostringstream oss;
+    auto font = [&](int size, int weight) {
+        return CreateFontW(-int(size * dpi_scale), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei");
+    };
+    HFONT hFontBold = font(40, FW_BOLD);
+    HFONT hFontSmall = font(26, FW_BOLD);
+    HGDIOBJ hOldFont = SelectObject(hdcMem, hFontBold);
+    auto line = [&](const std::wstring& text, int top, int bottom, COLORREF color, int right = 22,
+                    UINT align = DT_LEFT) {
+        RECT area = { LONG(22 * dpi_scale), LONG(top * dpi_scale),
+                      width - LONG(right * dpi_scale), LONG(bottom * dpi_scale) };
+        SetTextColor(hdcMem, color);
+        DrawTextW(hdcMem, text.c_str(), -1, &area,
+                  DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | align);
+    };
+    line(ToWide(TR("ALLY: ")) + ToWide(m_ally_name), 6, 65, RGB(90, 255, 218), 315);
     if (m_total_games > 0) {
-        wchar_t stats_buf[128];
-        std::wstring fmt = ToWide(TR("Ally_Toast_Stats_Format"));
-        swprintf_s(stats_buf, fmt.c_str(), m_total_games, m_winrate, m_apm);
-        oss << stats_buf;
+        wchar_t stats[160];
+        auto fmt = ToWide(TR("Ally_Toast_Stats_Format"));
+        swprintf_s(stats, fmt.c_str(), m_total_games, m_winrate, m_apm);
+        line(stats, 65, 123, RGB(255, 222, 85));
     } else {
-        oss << ToWide(TR("New Ally (0 previous matches)"));
+        line(ToWide(TR("New Ally (0 previous matches)")), 65, 123, RGB(255, 222, 85));
     }
-    std::wstring stats_w = oss.str();
-    SetTextColor(hdcMem, RGB(255, 230, 100)); // Gold
-    RECT rcStats = { mid_x, top_y1, width - pad_x, top_y2 };
-    DrawTextW(hdcMem, stats_w.c_str(), -1, &rcStats, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
-
-    // Line 2: Note / Hint
     SelectObject(hdcMem, hFontSmall);
-    std::wstring note_w;
-    if (!m_note.empty()) {
-        note_w = ToWide(TR("Note: ")) + ToWide(m_note);
-        SetTextColor(hdcMem, RGB(220, 230, 245));
-    } else {
-        note_w = ToWide(TR("No custom note (Edit notes in Players tab)"));
-        SetTextColor(hdcMem, RGB(130, 150, 175));
+    line(ToWide(m_scope), 6, 65, RGB(205, 232, 255), 22, DT_RIGHT);
+    int next_y = 123;
+    if (!last.empty()) {
+        line(ToWide(last), next_y, next_y + 48, RGB(255, 255, 255));
+        next_y += 48;
     }
-    RECT rcNote = { pad_x, bot_y1, width - pad_x, bot_y2 };
-    DrawTextW(hdcMem, note_w.c_str(), -1, &rcNote, DT_SINGLELINE | DT_VCENTER);
+    if (!m_note.empty())
+        line(ToWide(TR("Note: ")) + ToWide(m_note), next_y, next_y + 42, RGB(205, 232, 255));
 
+    GdiFlush();
     // Restore alpha on GDI text pixels and apply the user-selected toast opacity.
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {

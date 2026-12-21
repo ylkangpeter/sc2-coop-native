@@ -7,6 +7,7 @@
 #include "../hud/summary_overlay.h"
 
 #include <imgui.h>
+#include <algorithm>
 
 namespace sc2 {
 
@@ -28,9 +29,10 @@ void ModalGameDetail::Render(AppState& state) {
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(680, 520), ImGuiCond_Appearing);
+    const auto viewport = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(std::min(680.0f, viewport.x), std::min(520.0f, viewport.y)));
 
-    if (ImGui::BeginPopupModal(modal_title.c_str(), &state.show_detail_modal, ImGuiWindowFlags_NoResize)) {
+    if (ImGui::BeginPopupModal(modal_title.c_str(), &state.show_detail_modal, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_HorizontalScrollbar)) {
         const auto& r = state.detail_replay;
 
         // Top info header
@@ -55,7 +57,7 @@ void ModalGameDetail::Render(AppState& state) {
         if (!p1_is_me && !p2_is_me) p1_is_me = true;
 
         // Left Player 1 Card
-        ImGui::BeginChild("P1Pane", ImVec2(310, 200), true);
+        ImGui::BeginChild("P1Pane", ImVec2(310, 200), true, ImGuiWindowFlags_HorizontalScrollbar);
         std::string p1_tag = p1_is_me ? std::string(" (") + TR("Me") + ")" : std::string(" (") + TR("Ally") + ")";
         ImGui::TextColored(p1_is_me ? ImVec4(0.3f, 0.7f, 1.0f, 1.0f) : ImVec4(0.3f, 1.0f, 0.4f, 1.0f),
                            "%s%s", TR("Player 1"), p1_tag.c_str());
@@ -90,7 +92,7 @@ void ModalGameDetail::Render(AppState& state) {
 
         // Right Player 2 Card
         ImGui::SameLine();
-        ImGui::BeginChild("P2Pane", ImVec2(310, 200), true);
+        ImGui::BeginChild("P2Pane", ImVec2(310, 200), true, ImGuiWindowFlags_HorizontalScrollbar);
         std::string p2_tag = p2_is_me ? std::string(" (") + TR("Me") + ")" : std::string(" (") + TR("Ally") + ")";
         ImGui::TextColored(p2_is_me ? ImVec4(0.3f, 0.7f, 1.0f, 1.0f) : ImVec4(0.3f, 1.0f, 0.4f, 1.0f),
                            "%s%s", TR("Player 2"), p2_tag.c_str());
@@ -138,7 +140,7 @@ void ModalGameDetail::Render(AppState& state) {
                 ImGui::SameLine();
                 ImGui::TextColored(name_col, "%s:", msg.player_name.c_str());
                 ImGui::SameLine();
-                ImGui::TextUnformatted(msg.text.c_str());
+                ImGui::TextWrapped("%s", msg.text.c_str());
             }
         }
         ImGui::EndChild();
